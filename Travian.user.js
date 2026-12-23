@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.6
+// @version      1.1.7
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
 // @run-at       document-idle
@@ -116,10 +116,12 @@ function did(){
  }
  const links=[...document.querySelectorAll(ownLinks)];
  for(const a of links)if(a.closest('.active,[aria-current=true],[aria-current=page]')&&linkId(a))ids.add(linkId(a));
- if(!ids.size&&!links.length){
+ if(!ids.size){
   const rows=[...document.querySelectorAll('#sidebarBoxVillagelist .listEntry,.villageList .listEntry,.villageList .village,.villageList .villageEntry,#sidebarBoxVillagelist .villageEntry')];
   const selected=rows.filter(e=>e.matches('.active,[aria-current=true]'));
-  const row=selected.length===1?selected[0]:rows.length===1?rows[0]:null;
+  if(selected.length>1)return '';
+  const row=selected[0]||(!links.length&&rows.length===1?rows[0]:null);
+  if(!row&&rows.length>1)return '';
   const n=numberId(row?.dataset.did||row?.dataset.villageId);
   if(n)ids.add(n);
   const m=labelText(row).replace(/[\u200e\u200f\u202a-\u202e]/g,'').replace(/−/g,'-').match(/\(?\s*(-?\d{1,3})\s*\|\s*(-?\d{1,3})\s*\)?$/);
@@ -376,9 +378,33 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.6');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.7');
 const statusLine=add(section,'div');
-add(section,'small',(account.startsWith('n')?'Tài khoản '+userLabel():'Tài khoản #'+account)+' · Làng #'+home);
+const identityLine=add(section,'small');
+const playerTitle=account.startsWith('n')?userLabel():'#'+account;
+const villagePanel='#sidebarBoxVillagelist,.villageList,#sidebarBoxActiveVillage,#sidebarBoxVillage,.villageInfo,.playerVillage,#villageNameField';
+function displayVillage(){
+ if(!valid()){
+  identityLine.textContent='Tài khoản '+playerTitle+' · Chưa xác nhận làng';
+  return;
+ }
+ const link=[...document.querySelectorAll(ownLinks)].find(a=>linkId(a)===home);
+ const row=link?.closest('.listEntry,.villageEntry,li,.village')||link||
+  document.querySelector(':is(#sidebarBoxVillagelist,.villageList) :is(.listEntry,.villageEntry,.village):is(.active,[aria-current=true])')||
+  labelNode(':is(#sidebarBoxVillagelist,.villageList) .listEntry');
+ const cleanRow=e=>labelText(e).replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'');
+ const coords=/\(?\s*([−-]?\d{1,3})\s*\|\s*([−-]?\d{1,3})\s*\)?\s*$/;
+ const raw=cleanRow(row),xy=raw.match(coords);
+ const header=document.querySelector('#villageNameField,:is(#sidebarBoxActiveVillage,#sidebarBoxVillage,.villageInfo,.playerVillage) .villageName');
+ const name=labelText(header?.querySelector('.name,.villageName'))||labelText(header)||
+  cleanRow(row?.querySelector('.name,.villageName,.villageTitle')||row).replace(coords,'').trim();
+ const suffix=xy?' ('+xy[1]+'|'+xy[2]+')':name?' · #'+home:'';
+ identityLine.textContent='Tài khoản '+playerTitle+' · Làng '+(name||'#'+home)+suffix;
+ identityLine.title='ID làng '+home;
+}
+displayVillage();
+const villageObserver=new MutationObserver(displayVillage);
+for(const node of document.querySelectorAll(villagePanel))villageObserver.observe(node,{childList:true,characterData:true,subtree:true,attributes:true,attributeFilter:['class','aria-current','data-did','data-village-id']});
 add(section,'ol');
 const label=add(section,'label');
 add(label,'input').type='checkbox';
