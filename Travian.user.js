@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.7
+// @version      1.1.8
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
 // @run-at       document-idle
@@ -147,7 +147,7 @@ function notice(text,action,fn){
 function readTab(){try{return JSON.parse(sessionStorage.getItem(tabKey)||'null')}catch{return null}}
 const queueKey=(u,d)=>base+'.u'+u+'.v'+d;
 function pause(k){
- try{const a=JSON.parse(sessionStorage.getItem(k));if(a){a.run=false;a.explore=false;sessionStorage.setItem(k,JSON.stringify(a))}}catch{}
+ try{const a=JSON.parse(sessionStorage.getItem(k));if(a){a.run=false;a.explore=false;delete a.tripAuto;delete a.tripPending;delete a.tripAt;sessionStorage.setItem(k,JSON.stringify(a))}}catch{}
 }
 if(typeof GM_registerMenuCommand==='function')GM_registerMenuCommand('Gỡ liên kết tài khoản '+server,()=>{
  if(confirm('Dừng lịch và gỡ liên kết trên Profile này? Hàng chờ cũ vẫn được giữ theo ID.')){
@@ -168,7 +168,7 @@ function boot(attempt=0,previousName=""){
   if(!pin||old?.u!==pin||!(numberId(old.d)||/^xy-?\d{1,3}_-?\d{1,3}$/.test(old.d)))return notice('Đăng nhập thủ công để xác nhận tài khoản của Profile.');
   const key=queueKey(pin,old.d);
   const state=JSON.parse(sessionStorage.getItem(key)||'null');
-  if(!state?.run)return notice('Lịch đang dừng. Đăng nhập để mở lại đúng làng.');
+  if(!state?.run&&!state?.tripAuto&&!state?.explore)return notice('Lịch đang dừng. Đăng nhập để mở lại đúng làng.');
   sessionStorage.setItem(key+'.return','1');
   return launch(pin,old.d,true);
  }
@@ -222,9 +222,11 @@ try{
  if(data.owner&&data.owner!==home||data.account&&data.account!==account||!Array.isArray(data.q)||!data.q.every(j=>j&&j.v===home&&typeof j.title==='string'))throw Error();
  s=data;
 }catch{warning='Không đọc được lịch cũ. Kiểm tra bộ nhớ trang.'}
+var tripStatus;
 function save(){
  s.account=account;s.owner=home;
- if(typeof statusLine!=='undefined')statusLine.textContent=s.run?(s.explore?'● Đang thám hiểm':(s.fast?'● Chạy ngay · ':'● Đang chạy · ')+s.q.length+' mục'):'○ Đã dừng · '+s.q.length+' mục';
+ if(typeof statusLine!=='undefined')statusLine.textContent=s.run?((s.fast?'● Chạy ngay · ':'● Đang chạy · ')+s.q.length+' mục'):'○ Đã dừng · '+s.q.length+' mục';
+ if(tripStatus)tripStatus.textContent=s.explore?'● Đang kiểm tra thám hiểm':s.tripPending?'● Thám hiểm đang chờ thao tác xây hoàn tất':s.tripAuto?'● Tự thám hiểm · '+(s.tripAt?new Date(s.tripAt).toLocaleTimeString('vi-VN'):'Sắp quét'):'○ Thám hiểm đã tắt';
  try{sessionStorage.setItem(key,JSON.stringify(s))}
  catch{warning='Không lưu được lịch. Kiểm tra quyền lưu dữ liệu trang.'}
 }
@@ -378,7 +380,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.7');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.8');
 const statusLine=add(section,'div');
 const identityLine=add(section,'small');
 const playerTitle=account.startsWith('n')?userLabel():'#'+account;
@@ -466,7 +468,7 @@ function render(){
  el('input').checked=!!s.hero;
  save();
 }
-function stop(msg){delete s.tripOnce;delete s.buildWake;delete s.buildFinish;delete s.buildUnknown;delete s.transfer;if(s.q[0]){delete s.q[0].openAt;delete s.q[0].openDelay;}s.reason=msg;delete s.resume;delete s.afterBuild;opening=false;clearTimeout(timer);s.run=false;s.explore=false;render();say(msg)}
+function stop(msg){delete s.buildWake;delete s.buildFinish;delete s.buildUnknown;delete s.transfer;if(s.q[0]){delete s.q[0].openAt;delete s.q[0].openDelay;}s.reason=msg;delete s.resume;delete s.afterBuild;opening=false;if(!s.explore)clearTimeout(timer);s.run=false;render();say(msg)}
 function button(label,fn){
  const b=document.createElement('button');b.textContent=label;b.type='button';
  b.addEventListener('click',async e=>{
@@ -1562,6 +1564,7 @@ function skipOnMap(j){
  return /^\d{1,2}$/.test(text)&&confirmedLevel(j,+text);
 }
 function startQueue(fast){
+ if(s.explore){s.startAfterTrip=fast?'fast':'normal';save();return say('Sẽ bắt đầu xây ngay sau khi kiểm tra thám hiểm.')}
  if(armed)return say('Hủy lệnh đang chờ trước khi chạy lịch.');
  if(!s.run){
   snapshot();
@@ -1603,11 +1606,11 @@ for(const [label,fast] of [['Chạy',false],['Chạy ngay',true]]){
  button(label,()=>startQueue(fast));
  el('section').lastElementChild.dataset.run='1';
 }
-button('Dừng',()=>{armed?.cancel();stop('Đã dừng. Lệnh đã gửi vẫn có hiệu lực.')});
+button('Dừng',()=>{delete s.startAfterTrip;armed?.cancel();stop('Đã dừng. Lệnh đã gửi vẫn có hiệu lực.')});
 
-function later(fn,ms){clearTimeout(timer);timer=setTimeout(async()=>{
- if(!s.run||loginGuard())return;
- try{await fn()}catch(err){stop('Lỗi khi chạy · '+String(err).slice(0,120))}
+function later(fn,ms){const trip=!!s.explore;clearTimeout(timer);timer=setTimeout(async()=>{
+ if(trip!==!!s.explore||(!trip&&!s.run)||loginGuard())return;
+ try{await fn()}catch(err){if(trip)return finishTrip('Lỗi thám hiểm');stop('Lỗi khi chạy · '+String(err).slice(0,120))}
 },ms)}
 function wait(msg){if(s.explore)return finishTrip(msg);if(s.q[0]?.popup){say(msg+" Giữ cửa sổ mở.");later(tick,10000);return}say(msg+'\nKiểm tra lại sau 60 giây.');later(()=>location.reload(),60000)}
 function costLine(root){
@@ -2009,11 +2012,10 @@ function scheduleTrip(msg){
  s.tripNote=msg;s.tripReturn=true;delete s.tripOpening;tripSearch=0;save();
 }
 function returnToFields(){
- if(!s.run||!s.explore)return;
- delete s.tripReturn;
- if(s.tripOnce){
-  delete s.tripOnce;delete s.tripAt;s.run=false;s.explore=false;s.reason=s.tripNote+' Đã kiểm tra một lần.';
- }
+ if(!s.explore)return;
+ delete s.tripReturn;delete s.tripOpening;delete s.tripOnce;
+ s.explore=false;
+ if(!s.tripAuto)delete s.tripAt;
  save();
  location.replace('/resources');
 }
@@ -2021,9 +2023,9 @@ function finishTrip(msg){
  scheduleTrip(msg);returnToFields();
 }
 function sendTrip(b,verify){
- if(!navigator.locks)return stop('Thiếu Web Locks.');
+ if(!navigator.locks)return finishTrip('Thiếu Web Locks.');
  return navigator.locks.request(key+'.adventure',()=>{
-  if(!valid()||!s.run||!s.explore||s.tripAt)return;
+  if(!valid()||!s.explore||s.tripAt)return;
   if(!b.isConnected||!active(b)||!verify())return finishTrip('Trạng thái chuyến đã thay đổi.');
   const stamp=key+'.lastTrip';
   if(Date.now()-Number(localStorage.getItem(stamp))<120000)return finishTrip('Đã có lệnh thám hiểm gần đây.');
@@ -2038,7 +2040,7 @@ function sendTrip(b,verify){
  });
 }
 function explore(){
- if(!s.run||!s.explore)return;
+ if(!s.explore)return;
  if(s.tripReturn)return returnToFields();
  if(s.tripAt>Date.now()){
   say(s.tripNote+' Quét lại lúc '+new Date(s.tripAt).toLocaleTimeString('vi-VN')+' (30–60 phút).');
@@ -2055,7 +2057,7 @@ function explore(){
   return b?sendTrip(b,()=>tripWindow()===box&&choice(box)===b):finishTrip(tripReason);
  }
  if([...document.querySelectorAll('[role=dialog],.dialog')].some(x=>x.getClientRects().length&&!x.contains(root)))
-  return stop('Có hộp thoại cần bạn kiểm tra.');
+  return finishTrip('Có hộp thoại cần bạn kiểm tra.');
  if(!ready())return finishTrip('Tướng bận hoặc chưa xác minh được tướng ở nhà.');
  const rows=root.querySelectorAll('tr,.adventureRow,.adventure,[data-adventure-id]');
  for(const row of rows){
@@ -2067,19 +2069,36 @@ function explore(){
  }
  finishTrip('Chưa thấy chuyến phù hợp.');
 }
-button('Thám hiểm ngay',()=>{
- if(s.run&&!s.explore)return say('Dừng nâng cấp trước hoặc dùng tab khác.');
- if(s.run&&(s.tripReturn||!s.tripAt))return say('Đang kiểm tra thám hiểm.');
- s.tripOnce=!s.run;
+let tripTimer;
+function armTrip(){
+ clearTimeout(tripTimer);
+ if(s.explore||(!s.tripAuto&&!s.tripPending))return;
+ const delay=s.tripPending?0:Math.max(0,(s.tripAt||0)-Date.now());
+ tripTimer=setTimeout(beginTrip,delay);
+}
+function beginTrip(){
+ if(s.explore||(!s.tripAuto&&!s.tripPending)||!valid())return;
+ if(opening||armed||s.scanning||s.transfer||Date.now()-s.afterBuild?.at<5000||Date.now()-s.resume?.at<15000||current()||newSite()||
+    document.querySelector('dialog[open],[role=dialog]:not([hidden])')){
+  s.tripPending=true;save();tripTimer=setTimeout(beginTrip,5000);return;
+ }
  clearTimeout(timer);tripSearch=0;
- delete s.tripOpening;delete s.tripAt;delete s.tripReturn;
- s.explore=true;s.run=true;save();return explore();
+ delete s.tripPending;delete s.tripAt;delete s.tripOpening;delete s.tripReturn;
+ s.explore=true;save();
+ Promise.resolve().then(explore).catch(()=>finishTrip('Lỗi khi mở thám hiểm.'));
+}
+button('Thám hiểm ngay',()=>{
+ if(s.explore)return say('Đang kiểm tra thám hiểm.');
+ s.tripPending=true;save();armTrip();
 });
 button('Tự thám hiểm',()=>{
- if(s.run)return say(s.explore?'Đã bật tự thám hiểm.':'Dừng nâng cấp trước hoặc dùng tab khác.');
- delete s.tripAt;delete s.tripReturn;
- clearTimeout(timer);
- tripSearch=0;delete s.tripOpening;s.explore=true;s.run=true;save();explore();
+ if(s.tripAuto)return say('Đã bật tự thám hiểm.');
+ s.tripAuto=true;save();armTrip();
+});
+button('Dừng thám hiểm',()=>{
+ clearTimeout(tripTimer);delete s.tripAuto;delete s.tripPending;delete s.tripAt;
+ if(s.explore){clearTimeout(timer);return returnToFields()}
+ save();
 });
 window.addEventListener('pageshow',e=>{
  if(!e.persisted)return;
@@ -2094,10 +2113,10 @@ let loginWaiting=false,loginTimer,loginUntil=0;
 const visibleLogin=e=>e?.getClientRects().length&&getComputedStyle(e).visibility==='visible';
 function loginGuard(){
  if(localStorage.getItem(pinKey)!==account){clearTimeout(timer);clearTimeout(loginTimer);return true}
- if(loginPage()&&s.run)sessionStorage.setItem(key+'.return','1');
+ if(loginPage()&&(s.run||s.tripAuto||s.explore))sessionStorage.setItem(key+'.return','1');
  if(!loginPage()&&(loginWaiting||wasLogin)&&uid()&&did()){clearTimeout(loginTimer);location.reload();return true}
  if(!loginPage()&&!valid()){clearTimeout(timer);return true}
- if(!s.run){loginWaiting=false;clearTimeout(loginTimer);return false}
+ if(!s.run&&!s.tripAuto&&!s.explore){loginWaiting=false;clearTimeout(loginTimer);return false}
  const pass=[...document.querySelectorAll('form input[type=password]')].find(visibleLogin);
  const routeLogin=/^\/(?:login|logout)(?:\.php)?\/?$/i.test(location.pathname);
  const game=[...document.querySelectorAll('#villageNameField,.village1,.buildingSlot,#sidebarBoxVillagelist,a.village.resourceView,a.village.buildingView')].find(visibleLogin);
@@ -2150,14 +2169,21 @@ function loginGuard(){
 }
 document.addEventListener('click',e=>{
  const a=e.target.closest?.('a,button');
- if(s.run&&e.isTrusted&&a&&(/^\/(logout|logout.php)\/?$/.test(a.pathname)||/^(dang xuat|log ?out|sign out)$/.test(clean(a.innerText))))stop('Đã dừng khi bạn đăng xuất.');
+ if((s.run||s.tripAuto||s.explore)&&e.isTrusted&&a&&(/^\/(logout|logout.php)\/?$/.test(a.pathname)||/^(dang xuat|log ?out|sign out)$/.test(clean(a.innerText)))){clearTimeout(tripTimer);delete s.tripAuto;delete s.startAfterTrip;delete s.tripPending;delete s.tripAt;s.explore=false;stop('Đã dừng khi bạn đăng xuất.')}
 },true);
 new MutationObserver(records=>{
- if(!s.run)return;
+ if(!s.run&&!s.tripAuto&&!s.explore)return;
  if(loginWaiting||records.some(r=>[...r.addedNodes].some(n=>n.nodeType===1&&(n.matches('input[type=password]')||n.querySelector('input[type=password]')))))loginGuard();
 }).observe(document.body,{childList:true,subtree:true});
 function resumeQueue(){
  if(loginGuard())return;
+ if(!s.parallelMode){
+  if(s.explore){s.tripAuto=!s.tripOnce;s.run=false;if(s.tripAt&&!s.tripReturn)s.explore=false}
+  s.parallelMode=true;save();
+ }
+ if(s.explore)return later(explore,500);
+ armTrip();
+ if(s.startAfterTrip){const fast=s.startAfterTrip==='fast';delete s.startAfterTrip;save();return startQueue(fast)}
  if(s.run&&!s.explore)pruneQueue();
  if(s.run&&!s.explore&&siteConflict())return stop(siteConflict());
  if(!s.explore&&badRow()>=0)return stop('Dòng '+(badRow()+1)+' không hợp lệ. Xóa dòng đó rồi thêm lại đúng nhà.');
@@ -2475,7 +2501,8 @@ function fold(title,nodes){
 }
 const actionByText=t=>[...section.children].find(n=>n.tagName==='BUTTON'&&n.textContent===t);
 const upgradePanel=fold('Nâng cấp',[goalLabel,actionByText('+ Thêm'),extend,bulkRow,buildSelect,actionByText('+ Xây mới')]);
-const tripPanel=fold('Thám hiểm',[actionByText('Thám hiểm ngay'),actionByText('Tự thám hiểm')]);
+const tripPanel=fold('Thám hiểm',[actionByText('Thám hiểm ngay'),actionByText('Tự thám hiểm'),actionByText('Dừng thám hiểm')]);
+tripStatus=add(section,'small');statusLine.after(tripStatus);tripStatus.style.display='block';
 const mapPanel=[...section.children].find(e=>e.tagName==='DETAILS'&&e.textContent.startsWith('Tìm đất'));
 const settings=fold('Cài đặt và chẩn đoán',[label.nextElementSibling,extra,debugBox]);
 section.append(upgradePanel,strategy,tasks,tripPanel,mapPanel,syncPanel,settings);
@@ -2497,7 +2524,7 @@ function recheck(){
 window.addEventListener('storage',e=>{if(e.key===pinKey)recheck()});
 window.addEventListener('focus',recheck);
 window.addEventListener('click',e=>{
- if(valid()||e.isTrusted||!s.run)return;
+ if(valid()||e.isTrusted||(!s.run&&!s.explore))return;
  if(loginPage()&&e.target.closest?.('form')?.querySelector('input[type=password]')&&localStorage.getItem(pinKey)===account)return;
  e.preventDefault();e.stopImmediatePropagation();recheck();
 },true);
