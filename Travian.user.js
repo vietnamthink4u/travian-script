@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.5
+// @version      1.1.6
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
 // @run-at       document-idle
@@ -31,15 +31,33 @@ function labelNode(sel){
 }
 const sidebarNames=':is('+ownArea+',#sidebarBoxVillageInfo,#sidebarBoxVillageName,.villageNameBox,.villageDetails,.villageBox,.villageInformation) :is(.playerName,.playername,.player-name,.accountName,.userName,.username,.avatarName,[data-player-name],a[href="/profile"],a[href="/profile/overview"]),:is(#sidebarBoxVillage,.villageInfo,.playerVillage,.villageHeader,#sidebarBoxVillageInfo) .player,#sidebarBoxPlayer .name,#playerName,.playerInfo > .name';
 function sidebarLabel(){
- const e=labelNode(sidebarNames);
- if(!e||e.closest('.listEntry,#villageNameField,.villageName,.villageList,button,[contenteditable]'))return '';
- const n=labelText(e);
- return n.length<=32&&!/[<>@|]/.test(n)&&!/^([0-9]+:|profile$|hồ sơ$)/i.test(n)?n:'';
+ const names=new Set();
+ function collect(e){
+  if(!e||!e.getClientRects().length||getComputedStyle(e).visibility==='hidden'||
+     e.closest(blocked+',.listEntry,#villageNameField,.villageName,.villageList,button,[contenteditable]'))return;
+  const n=labelText(e);
+  if(n&&n.length<=32&&!/[<>@|:]/.test(n)&&!/^(profile|hồ sơ|dân số|population|loyalty|lòng trung thành|village|làng)$/i.test(n))names.add(n);
+ }
+ for(const e of document.querySelectorAll(sidebarNames+',#sidebarBoxVillage .playerName,#sidebarBoxActiveVillage .playerName,#sidebarBoxActiveVillage .player,#sidebarBoxActiveVillage .accountName,#sidebarBoxActiveVillage .avatarName,#sidebarBoxVillageName .player'))collect(e);
+ // Some layouts put an unmarked owner line directly before the village editor.
+ const village=labelNode('#villageNameField')||labelNode(':is(#sidebarBoxActiveVillage,#sidebarBoxVillage,.villageInfo,.playerVillage) .villageName');
+ if(village){
+  const box=village.getBoundingClientRect();
+  for(let row=village,i=0;row&&row!==document.body&&i<3;row=row.parentElement,i++){
+   const prev=row.previousElementSibling;
+   if(!prev||!labelText(prev))continue;
+   const r=prev.getBoundingClientRect();
+   if(r.bottom<=box.top+3&&box.top-r.bottom<16&&Math.abs(r.left-box.left)<32&&
+      !prev.querySelector('button,input,select,svg,br')&&String(prev.innerText||'').trim().split('\n').length===1)collect(prev);
+   break;
+  }
+ }
+ return names.size===1?[...names][0]:'';
 }
 function userLabel(){
- if(localStorage.getItem(nameKey)===sidebarNames)return sidebarLabel();
- const e=labelNode(localStorage.getItem(nameKey));
- return labelText(e);
+ const saved=localStorage.getItem(nameKey);
+ if(saved===sidebarNames)return sidebarLabel();
+ return labelText(labelNode(saved))||sidebarLabel();
 }
 function choosePlayer(){
  notice('Bấm vào tên người chơi của bạn ở thanh bên phía trên tên làng. Không chọn tên làng.','Hủy',()=>location.reload());
@@ -137,9 +155,9 @@ if(typeof GM_registerMenuCommand==='function')GM_registerMenuCommand('Gỡ liên
 });
 function boot(attempt=0,previousName=""){
  const old=readTab(),pin=profilePin(),u=uid(),d=did();
- const candidate=!pin&&!u&&d&&!loginPage()&&/^\/(resources|village)\/?$/.test(location.pathname)?sidebarLabel():'';
+ const candidate=!pin&&!u&&d&&!loginPage()&&/^\/(resources|village|village\/resources|dorf[12]\.php)\/?$/.test(location.pathname)?sidebarLabel():'';
  const retry=()=>setTimeout(()=>boot(attempt+1,candidate),500);
- if(candidate&&candidate===previousName&&attempt>=2&&!old&&!localStorage.getItem(pinKey)){
+ if(candidate&&candidate===previousName&&attempt>=2&&(!old||old.u===labelId(candidate))&&!localStorage.getItem(pinKey)){
   localStorage.setItem(nameKey,sidebarNames);
   localStorage.setItem(pinKey,labelId(candidate));
   return boot();
@@ -358,7 +376,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.5');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.6');
 const statusLine=add(section,'div');
 add(section,'small',(account.startsWith('n')?'Tài khoản '+userLabel():'Tài khoản #'+account)+' · Làng #'+home);
 add(section,'ol');
