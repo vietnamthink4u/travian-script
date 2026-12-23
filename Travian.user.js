@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.2
+// @version      1.1.3
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
 // @run-at       document-idle
@@ -15,15 +15,61 @@ const server=location.hostname.startsWith('ts2.')?'TS2':'TS9';
 const base=server.toLowerCase()+'.queue.v2';
 const pinKey=base+'.profile',tabKey=base+'.active';
 const numberId=x=>/^[1-9]\d{0,14}$/.test(x||'')?String(x):'';
+const nameKey=base+'.playerLabel';
+const profilePin=()=>{
+ const x=localStorage.getItem(pinKey)||'';
+ return numberId(x)||(/^n[0-9a-f]{2,256}$/.test(x)?x:'');
+};
+const labelText=e=>e?.textContent?.trim().normalize('NFC').replace(/\s+/g,' ')||'';
+const labelId=n=>'n'+Array.from(new TextEncoder().encode(n),x=>x.toString(16).padStart(2,'0')).join('');
+const ownArea='#sidebarBoxHero,#sidebarBoxPlayer,#sidebarBoxVillagelist,#sidebarBoxVillage,.playerInfo,.playerVillage,.villageInfo,.villageHeader,.accountInfo,.playerBox,.playerDetails,.sidebarBoxPlayer';
+const blocked='.report,.message,.ranking,.allianceMembers,#travian-identity-note,#ts9-control,form,.dialog,.chat,.playerList';
+function labelNode(sel){
+ if(!sel)return;
+ const items=[...document.querySelectorAll(sel)].filter(e=>!e.closest(blocked)&&e.getClientRects().length);
+ if(items.length===1)return items[0];
+}
+function userLabel(){
+ const e=labelNode(localStorage.getItem(nameKey));
+ return labelText(e);
+}
+function choosePlayer(){
+ notice('Bấm vào tên người chơi của bạn ở thanh bên phía trên tên làng. Không chọn tên làng.','Hủy',()=>location.reload());
+ function pick(e){
+  if(!e.isTrusted||e.target.closest('#travian-identity-note'))return;
+  e.preventDefault();e.stopImmediatePropagation();
+  document.removeEventListener('click',pick,true);
+  const n=labelText(e.target);
+  if(!n||n.length>32||e.target.closest(blocked+',.listEntry,#villageNameField,input,textarea,button')||/[<>@|]/.test(n))return notice('Chưa chọn được tên người chơi.','Chọn lại',choosePlayer);
+  let sel='';
+  for(let a=e.target;a&&a!==document.body;a=a.parentElement){
+   const part=a.id?'#'+CSS.escape(a.id):a.localName+[...a.classList].filter(c=>/^[a-zA-Z_-]+$/.test(c)).map(c=>'.'+CSS.escape(c)).join('');
+   sel=part+(sel?' > '+sel:'');
+   if((sel.includes('.')||sel.includes('#'))&&labelNode(sel)===e.target)break;
+  }
+  if(labelNode(sel)!==e.target||!/[.#]/.test(sel))return notice('Không xác định được vị trí cố định của tên.','Chọn lại',choosePlayer);
+  if(!confirm('Đây là tên người chơi của bạn trên '+server+'?\n'+n+'\nMỗi lần tải trang sẽ kiểm tra lại tên này.'))return choosePlayer();
+  if(localStorage.getItem(pinKey)||labelText(labelNode(sel))!==n)return location.reload();
+  localStorage.setItem(nameKey,sel);localStorage.setItem(pinKey,labelId(n));location.reload();
+ }
+ document.addEventListener('click',pick,true);
+}
 function uid(){
+ if(profilePin().startsWith('n')){
+  const n=userLabel();return n?labelId(n):'';
+ }
  const found=new Set();
- for(const e of document.querySelectorAll('body[data-player-id],#sidebarBoxHero [data-player-id],#sidebarBoxPlayer[data-player-id],[data-current-player-id],#sidebarBoxHero a[href],#sidebarBoxPlayer a[href],a.playerProfile[href],a.profile[href],.playerName a[href],a.playerName[href],#sidebarBoxVillagelist .player a[href],#sidebarBoxVillagelist .playerName[href]')){
-  const id=numberId(e.dataset.currentPlayerId||e.dataset.playerId);
+ const clues=document.querySelectorAll('body[data-player-id],body[data-uid],[data-current-player-id],#sidebarBoxPlayer[data-player-id],#sidebarBoxHero [data-player-id],#sidebarBoxVillage [data-player-id],.playerInfo[data-player-id],.playerName[data-uid],.playerName[data-player-id],a[href*="profile"],a[href*="spieler"],a[href*="/player/"]');
+ for(const e of clues){
+  if(e.closest(blocked))continue;
+  const own=e.closest(ownArea+',#header,.playerName,.playerProfile,.playerAccount,.ownPlayer,a.profile');
+  if(!own&&!e.matches('body,[data-current-player-id]'))continue;
+  const id=numberId(e.dataset.currentPlayerId||e.dataset.playerId||e.dataset.uid);
   if(id)found.add(id);
-  if(!e.href||e.closest('.report,.message,.ranking,.allianceMembers'))continue;
+  if(!e.href)continue;
   const u=new URL(e.href,location.href);
   if(u.origin!==location.origin)continue;
-  const n=numberId(u.pathname.match(/^\/(?:profile|player|spieler)\/(\d+)\/?$/)?.[1]||(/^\/(?:spieler.php|profile)$/.test(u.pathname)?u.searchParams.get('uid'):''));
+  const n=numberId(u.pathname.match(/^\/(?:profile|player|spieler)(?:\/overview)?\/(\d+)(?:\/|$)/i)?.[1]||(/^\/(?:spieler|profile|player)(?:\.php)?\/?$/i.test(u.pathname)?['uid','playerId','player_id','id'].map(k=>u.searchParams.get(k)).find(Boolean):''));
   if(n)found.add(n);
  }
  return found.size===1?[...found][0]:'';
@@ -39,8 +85,20 @@ function did(){
   const n=numberId(e.dataset.currentVillageId||e.dataset.villageId||e.dataset.did);
   if(n)ids.add(n);
  }
+ for(const e of document.querySelectorAll('#sidebarBoxVillagelist .active[data-village-id],.villageList .active[data-did],.listEntry.active[data-did],#villageNameField[data-village-id],.villageList [aria-current=true][data-village-id]')){
+  const n=numberId(e.dataset.did||e.dataset.villageId);if(n)ids.add(n);
+ }
  const links=[...document.querySelectorAll(ownLinks)];
  for(const a of links)if(a.closest('.active,[aria-current=true],[aria-current=page]')&&linkId(a))ids.add(linkId(a));
+ if(!ids.size&&!links.length){
+  const rows=[...document.querySelectorAll('#sidebarBoxVillagelist .listEntry,.villageList .listEntry,.villageList .village,.villageList .villageEntry,#sidebarBoxVillagelist .villageEntry')];
+  const selected=rows.filter(e=>e.matches('.active,[aria-current=true]'));
+  const row=selected.length===1?selected[0]:rows.length===1?rows[0]:null;
+  const n=numberId(row?.dataset.did||row?.dataset.villageId);
+  if(n)ids.add(n);
+  const m=labelText(row).replace(/[\u200e\u200f\u202a-\u202e]/g,'').replace(/−/g,'-').match(/\(?\s*(-?\d{1,3})\s*\|\s*(-?\d{1,3})\s*\)?$/);
+  if(!n&&m)return 'xy'+Number(m[1])+'_'+Number(m[2]);
+ }
  if(!ids.size&&links.length===1&&linkId(links[0]))ids.add(linkId(links[0]));
  return ids.size===1?[...ids][0]:'';
 }
@@ -66,14 +124,14 @@ function pause(k){
 if(typeof GM_registerMenuCommand==='function')GM_registerMenuCommand('Gỡ liên kết tài khoản '+server,()=>{
  if(confirm('Dừng lịch và gỡ liên kết trên Profile này? Hàng chờ cũ vẫn được giữ theo ID.')){
   const old=readTab();if(old)pause(queueKey(old.u,old.d));
-  localStorage.removeItem(pinKey);sessionStorage.removeItem(tabKey);location.reload();
+  localStorage.removeItem(nameKey);localStorage.removeItem(pinKey);sessionStorage.removeItem(tabKey);location.reload();
  }
 });
 function boot(attempt=0){
- const old=readTab(),pin=numberId(localStorage.getItem(pinKey)),u=uid(),d=did();
+ const old=readTab(),pin=profilePin(),u=uid(),d=did();
  const retry=()=>setTimeout(()=>boot(attempt+1),500);
  if(loginPage()){
-  if(!pin||old?.u!==pin||!numberId(old.d))return notice('Đăng nhập thủ công để xác nhận tài khoản của Profile.');
+  if(!pin||old?.u!==pin||!(numberId(old.d)||/^xy-?\d{1,3}_-?\d{1,3}$/.test(old.d)))return notice('Đăng nhập thủ công để xác nhận tài khoản của Profile.');
   const key=queueKey(pin,old.d);
   const state=JSON.parse(sessionStorage.getItem(key)||'null');
   if(!state?.run)return notice('Lịch đang dừng. Đăng nhập để mở lại đúng làng.');
@@ -82,6 +140,8 @@ function boot(attempt=0){
  }
  if(!u||!d){
   if(attempt<16)return retry();
+  if(!u&&!pin)return notice('Không thấy ID số. Chọn tên tài khoản của bạn ở thanh bên để liên kết Profile này.','Chọn tên người chơi',choosePlayer);
+  if(!u&&pin.startsWith('n'))return notice('Không thấy tên đã liên kết. Mở lại trang Tài nguyên.','Đọc lại',()=>boot());
   return notice('Tạm dừng. Chưa đọc được '+(!u?'ID người chơi':'ID làng')+'. Mở trang Tài nguyên hoặc trung tâm làng rồi thử lại.','Đọc lại',()=>boot());
  }
  if(!pin){
@@ -92,6 +152,7 @@ function boot(attempt=0){
  }
  if(u!==pin){
   if(old?.u===pin)pause(queueKey(pin,old.d));
+  if(pin.startsWith('n'))return notice('Sai tài khoản. Tên người chơi đã thay đổi. Đã dừng lịch.');
   return notice('Sai tài khoản. Profile đã liên kết #'+pin+', hiện là #'+u+'. Đã dừng. Hãy đăng nhập đúng tài khoản.');
  }
  if(old?.u===u&&old.d!==d){
@@ -283,9 +344,9 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.2');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.3');
 const statusLine=add(section,'div');
-add(section,'small','Tài khoản #'+account+' · Làng #'+home);
+add(section,'small',(account.startsWith('n')?'Tài khoản '+userLabel():'Tài khoản #'+account)+' · Làng #'+home);
 add(section,'ol');
 const label=add(section,'label');
 add(label,'input').type='checkbox';
@@ -2105,7 +2166,7 @@ if(!wasLogin&&!sessionStorage.getItem(legacyTaken)&&!s.q.length){
  }
 }
 const fileInput=add(syncPanel,'input');fileInput.type='file';fileInput.accept='.json';fileInput.hidden=true;
-const picker={id:'travian'+server+'u'+account,types:[{description:'Travian JSON',accept:{'application/json':['.json']}}]};
+const picker={id:('travian'+server+'u'+account).slice(0,32),types:[{description:'Travian JSON',accept:{'application/json':['.json']}}]};
 function queueDownload(data){
  const a=add(syncPanel,'a','Tải JSON');
  a.download=queueFile;
