@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.4
+// @version      1.1.5
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
 // @run-at       document-idle
@@ -358,7 +358,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.4');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.5');
 const statusLine=add(section,'div');
 add(section,'small',(account.startsWith('n')?'Tài khoản '+userLabel():'Tài khoản #'+account)+' · Làng #'+home);
 add(section,'ol');
@@ -987,12 +987,10 @@ function snapshot(){
   if(!gid&&town&&e.matches('.buildingSlot')&&e.hasAttribute('data-gid')){delete map[aid];continue}
   if(!names[gid]||field&&gid>4)continue;
   if(town&&map[aid]?.gid!==gid)delete map[aid];
-  const raw=e.dataset.level??e.querySelector('[data-level]')?.dataset.level??e.querySelector('.level,.labelLayer,.buildingLevel')?.textContent??e.innerText;
-  const tooltip=clean([e.title,e.dataset.name,e.dataset.tooltip,e.getAttribute('aria-label')].join(' '));
-  const match=String(raw).trim().match(/^([0-9]{1,2})$/)||tooltip.match(/(?:cap|level)\s*(\d+)/);
-  if(!match)continue;
+  const level=readSlotLevel(e,field);
+  if(level===null)continue;
   const name=clean(e.dataset.name||'').replace(/\s*(cap|level)\s*\d+$/,'');
-  found[aid]={aid,gid,level:+match[1],name:name&&gidOf({name})===gid?name:clean(names[gid]),screen:location.pathname};
+  found[aid]={aid,gid,level,name:name&&gidOf({name})===gid?name:clean(names[gid]),screen:location.pathname};
  }
  if(town)for(const [i,t] of scanTown()){
   const aid=+t.field?.split(':')[1],gid=[25,10,11,15][i];
@@ -1403,6 +1401,19 @@ function enqueue(city){
  if(j.cropBlocked)return say('Đã thêm '+j.title+'. Hãy thêm một Ruộng Lúa để xây trước. Bù từ túi không tăng lúa dư.');
  say(j.popup?'Đã thêm. Đóng cửa sổ để chọn tiếp. Đóng hết rồi bấm Chạy.':'Đã thêm một cấp.');
 }
+function readSlotLevel(e,field){
+ const label=e.querySelector('.labelLayer');
+ const values=[e.dataset.level,e.querySelector('[data-level]')?.dataset.level,label?.textContent,e.querySelector('.level,.buildingLevel')?.textContent,e.innerText];
+ for(const v of values)if(/^\d{1,2}$/.test(v?.trim()))return Number(v);
+ const tip=clean([e.title,e.dataset.name,e.dataset.tooltip,e.getAttribute('aria-label')].join(' '));
+ const match=tip.match(/(?:cap|level)\s*(\d+)/);
+ if(match)return Number(match[1]);
+ // Travian renders level zero as a blank resource badge.
+ if(field&&e.matches('a.level[data-aid][data-gid]')&&e.getClientRects().length&&
+    (label||e.closest('.village1,#resourceFieldContainer'))&&
+    !values.some(v=>v?.trim())&&!e.matches('[aria-busy=true],.loading'))return 0;
+ return null;
+}
 const bulkRow=add(section,'div');
 const bulkGoal=add(bulkRow,'select');
 bulkGoal.setAttribute('aria-label','Cấp toàn bộ tài nguyên');
@@ -1420,8 +1431,8 @@ bulkButton.onclick=()=>{
  for(const a of document.querySelectorAll('a[data-aid][data-gid]')){
   const aid=Number(a.dataset.aid),gid=Number(a.dataset.gid);
   if(!Number.isInteger(aid)||aid<1||aid>18||!labels[gid]||!a.getClientRects().length)continue;
-  const text=(a.dataset.level||a.querySelector('.labelLayer')?.textContent||a.innerText).trim();
-  if(!/^\d{1,2}$/.test(text)||+text>100)continue;
+  const text=readSlotLevel(a,true);
+  if(text===null)continue;
   const old=fields.get(aid);
   if(old&&(old.gid!==gid||old.level!==+text))return say('Ô '+aid+' có dữ liệu không thống nhất. Hãy tải lại trang.');
   fields.set(aid,{aid,gid,level:+text});
