@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.3
+// @version      1.1.4
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
 // @run-at       document-idle
@@ -29,7 +29,15 @@ function labelNode(sel){
  const items=[...document.querySelectorAll(sel)].filter(e=>!e.closest(blocked)&&e.getClientRects().length);
  if(items.length===1)return items[0];
 }
+const sidebarNames=':is('+ownArea+',#sidebarBoxVillageInfo,#sidebarBoxVillageName,.villageNameBox,.villageDetails,.villageBox,.villageInformation) :is(.playerName,.playername,.player-name,.accountName,.userName,.username,.avatarName,[data-player-name],a[href="/profile"],a[href="/profile/overview"]),:is(#sidebarBoxVillage,.villageInfo,.playerVillage,.villageHeader,#sidebarBoxVillageInfo) .player,#sidebarBoxPlayer .name,#playerName,.playerInfo > .name';
+function sidebarLabel(){
+ const e=labelNode(sidebarNames);
+ if(!e||e.closest('.listEntry,#villageNameField,.villageName,.villageList,button,[contenteditable]'))return '';
+ const n=labelText(e);
+ return n.length<=32&&!/[<>@|]/.test(n)&&!/^([0-9]+:|profile$|hồ sơ$)/i.test(n)?n:'';
+}
 function userLabel(){
+ if(localStorage.getItem(nameKey)===sidebarNames)return sidebarLabel();
  const e=labelNode(localStorage.getItem(nameKey));
  return labelText(e);
 }
@@ -127,9 +135,15 @@ if(typeof GM_registerMenuCommand==='function')GM_registerMenuCommand('Gỡ liên
   localStorage.removeItem(nameKey);localStorage.removeItem(pinKey);sessionStorage.removeItem(tabKey);location.reload();
  }
 });
-function boot(attempt=0){
+function boot(attempt=0,previousName=""){
  const old=readTab(),pin=profilePin(),u=uid(),d=did();
- const retry=()=>setTimeout(()=>boot(attempt+1),500);
+ const candidate=!pin&&!u&&d&&!loginPage()&&/^\/(resources|village)\/?$/.test(location.pathname)?sidebarLabel():'';
+ const retry=()=>setTimeout(()=>boot(attempt+1,candidate),500);
+ if(candidate&&candidate===previousName&&attempt>=2&&!old&&!localStorage.getItem(pinKey)){
+  localStorage.setItem(nameKey,sidebarNames);
+  localStorage.setItem(pinKey,labelId(candidate));
+  return boot();
+ }
  if(loginPage()){
   if(!pin||old?.u!==pin||!(numberId(old.d)||/^xy-?\d{1,3}_-?\d{1,3}$/.test(old.d)))return notice('Đăng nhập thủ công để xác nhận tài khoản của Profile.');
   const key=queueKey(pin,old.d);
@@ -344,7 +358,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.3');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.4');
 const statusLine=add(section,'div');
 add(section,'small',(account.startsWith('n')?'Tài khoản '+userLabel():'Tài khoản #'+account)+' · Làng #'+home);
 add(section,'ol');
