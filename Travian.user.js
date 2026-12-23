@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.8
+// @version      1.1.9
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
 // @run-at       document-idle
@@ -222,10 +222,11 @@ try{
  if(data.owner&&data.owner!==home||data.account&&data.account!==account||!Array.isArray(data.q)||!data.q.every(j=>j&&j.v===home&&typeof j.title==='string'))throw Error();
  s=data;
 }catch{warning='Không đọc được lịch cũ. Kiểm tra bộ nhớ trang.'}
-var tripStatus;
+var tripStatus,refreshEta;
 function save(){
  s.account=account;s.owner=home;
  if(typeof statusLine!=='undefined')statusLine.textContent=s.run?((s.fast?'● Chạy ngay · ':'● Đang chạy · ')+s.q.length+' mục'):'○ Đã dừng · '+s.q.length+' mục';
+ if(refreshEta)try{refreshEta()}catch{eta.textContent="Chưa tính được thời gian."}
  if(tripStatus)tripStatus.textContent=s.explore?'● Đang kiểm tra thám hiểm':s.tripPending?'● Thám hiểm đang chờ thao tác xây hoàn tất':s.tripAuto?'● Tự thám hiểm · '+(s.tripAt?new Date(s.tripAt).toLocaleTimeString('vi-VN'):'Sắp quét'):'○ Thám hiểm đã tắt';
  try{sessionStorage.setItem(key,JSON.stringify(s))}
  catch{warning='Không lưu được lịch. Kiểm tra quyền lưu dữ liệu trang.'}
@@ -380,7 +381,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.8');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.9');
 const statusLine=add(section,'div');
 const identityLine=add(section,'small');
 const playerTitle=account.startsWith('n')?userLabel():'#'+account;
@@ -814,7 +815,7 @@ function waitForConstruction(j){
  if(sleepUntilBuild())return true;
  const seconds=buildSeconds();
  delete s.buildWake;delete s.buildUnknown;
- if(seconds===null){delete s.buildFinish;return false}
+ if(seconds===null){delete s.etaFinish;delete s.etaMain;delete s.buildFinish;return false}
  delete j.openAt;delete j.openDelay;
  const now=Date.now();
  const finish=now+seconds*1000;
@@ -822,7 +823,7 @@ function waitForConstruction(j){
  const offset=seconds===0&&s.buildFinish?10:early||seconds<=10?2:Math.floor(Math.random()*21)-10;
  s.buildUnknown=seconds<0;
  s.buildWake=seconds<0?now+60000:finish+offset*1000;
- s.buildFinish=finish;
+ s.etaFinish=seconds>0?finish:0;s.buildFinish=finish;
  save();
  return sleepUntilBuild();
 }
@@ -1858,7 +1859,7 @@ async function send(j,flag,b,verify=()=>true){
    s.transfer={id:j.id,field:j.field,name:j.name,v:j.v,level:j.level,at:Date.now(),page:location.pathname+location.search};
    delete s.afterBuild;delete s.resume;
   }
-  j[flag]=true;if(j.popup&&flag==="sent"){slots.delete(j);s.q.shift();
+  j[flag]=true;if(j.popup&&flag==="sent"){s.etaFinish=Date.now()+secondsFor(j,mainLevel())*1000;s.etaMain=gidOf(j)===15?j.level+1:0;slots.delete(j);s.q.shift();
    if(!s.q.length||(j.rush&&!s.q[0]?.rush)){s.run=false;s.reason='Đã bấm mục cuối. Kiểm tra hàng xây.'}
    else s.afterBuild={name:j.name,screen:j.screen,at:Date.now()};
    render()}save();b.click();return true;
@@ -2536,6 +2537,56 @@ ui.addEventListener('click',e=>{
 let identityTimer;
 new MutationObserver(()=>{if(!identityTimer)identityTimer=setTimeout(()=>{identityTimer=0;recheck()},750)})
  .observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-current-player-id','data-current-village-id']});
+// Standard x1 construction seconds and main-building modifiers from Travian Legends Knowledge Base.
+const buildTimes={"1": [260, 616, 1185, 2096, 3555, 5888, 9621, 15593, 25150, 40440, 64904, 104046, 166675, 266880, 427208, 683733, 1094173, 1750877, 2801604, 4482766, 7172626, 11476402, 18362443, 29380110, 47008376], "2": [220, 552, 1083, 1933, 3292, 5468, 8950, 14520, 23432, 37691, 60506, 97010, 155416, 248865, 398385, 637616, 1020386, 1632818, 2612709, 4180535, 6689056, 10702689, 17124503, 27399406, 43839249], "3": [450, 920, 1672, 2875, 4800, 7880, 12808, 20694, 33310, 53496, 85795, 137472, 220155, 352448, 564117, 902788, 1444661, 2311658, 3698853, 5918365, 9469585, 15151536, 24242659, 38788454, 62061727], "4": [150, 440, 904, 1646, 2834, 4734, 7775, 12641, 20425, 32881, 52809, 84695, 135712, 217340, 347945, 556912, 891259, 1426214, 2282143, 3651630, 5842808, 9348693, 14958108, 23933174, 38293278], "5": [3000, 5700, 9750, 15825, 24937], "6": [2240, 4560, 8040, 13260, 21090], "7": [4080, 7320, 12180, 19470, 30405], "8": [1840, 3960, 7140, 11910, 19065], "9": [3680, 6720, 11280, 18120, 28380], "10": [2000, 2620, 3339, 4173, 5141, 6263, 7566, 9076, 10828, 12861, 15219, 17954, 21127, 24807, 29076, 34028, 39773, 46437, 54167, 63134], "11": [1600, 2156, 2800, 3549, 4416, 5423, 6591, 7946, 9517, 11340, 13454, 15907, 18752, 22053, 25881, 30322, 35474, 41450, 48382, 56423], "13": [2000, 2620, 3339, 4173, 5141, 6263, 7566, 9076, 10828, 12861, 15219, 17954, 21127, 24807, 29076, 34028, 39773, 46437, 54167, 63134], "14": [3500, 4360, 5357, 6514, 7857, 9414, 11220, 13315, 15746, 18565, 21836, 25630, 30031, 35136, 41057, 47927, 55895, 65138, 75861, 88298], "15": [2000, 2620, 3339, 4173, 5141, 6263, 7566, 9076, 10828, 12861, 15219, 17954, 21127, 24807, 29076, 34028, 39773, 46437, 54167, 63134], "16": [2000, 2620, 3339, 4173, 5141, 6263, 7566, 9076, 10828, 12861, 15219, 17954, 21127, 24807, 29076, 34028, 39773, 46437, 54167, 63134], "17": [1800, 2388, 3070, 3861, 4779, 5843, 7078, 8511, 10173, 12100, 14337, 16930, 19939, 23430, 27479, 32175, 37623, 43943, 51274, 59778], "18": [2000, 2620, 3339, 4173, 5141, 6263, 7566, 9076, 10828, 12861, 15219, 17954, 21127, 24807, 29076, 34028, 39773, 46437, 54167, 63134], "19": [2000, 2620, 3339, 4173, 5141, 6263, 7566, 9076, 10828, 12861, 15219, 17954, 21127, 24807, 29076, 34028, 39773, 46437, 54167, 63134], "20": [2200, 2852, 3608, 4485, 5503, 6683, 8053, 9641, 11484, 13622, 16101, 18977, 22314, 26184, 30674, 35881, 41923, 48930, 57059, 66489], "21": [3000, 3779, 4684, 5734, 6951, 8364, 10002, 11902, 14107, 16664, 19630, 23071, 27063, 31693, 37064, 43294, 50521, 58904, 68629, 79910], "22": [2000, 2620, 3339, 4173, 5141, 6263, 7566, 9076, 10828, 12861, 15219, 17954, 21127, 24807, 29076, 34028, 39773, 46437, 54167, 63134], "23": [300, 648, 1051, 1519, 2063, 2693, 3424, 4272, 5255, 6396], "24": [12500, 14799, 17467, 20562, 24152, 28317, 33148, 38751, 45252, 52792, 61539, 71685, 83455, 97108, 112945, 131316, 152627, 177347, 206023, 239287], "25": [2000, 2620, 3339, 4173, 5141, 6263, 7566, 9076, 10828, 12861, 15219, 17954, 21127, 24807, 29076, 34028, 39773, 46437, 54167, 63134], "26": [5000, 6100, 7375, 8856, 10573, 12564, 14875, 17555, 20664, 24270, 28453, 33306, 38935, 45464, 53039, 61825, 72017, 83840, 97554, 113463], "27": [8000, 9580, 11412, 13538, 16005, 18865, 22184, 26033, 30499, 35679, 41687, 48657, 56743, 66122, 77001, 89622, 104261, 121243, 140942, 163793], "28": [3000, 3779, 4684, 5734, 6951, 8364, 10002, 11902, 14107, 16664, 19630, 23071, 27063, 31693, 37064, 43294, 50521, 58904, 68629, 79910], "29": [2000, 2620, 3339, 4173, 5141, 6263, 7566, 9076, 10828, 12861, 15219, 17954, 21127, 24807, 29076, 34028, 39773, 46437, 54167, 63134], "30": [2200, 2852, 3608, 4485, 5503, 6683, 8053, 9641, 11484, 13622, 16101, 18977, 22314, 26184, 30674, 35881, 41923, 48930, 57059, 66489], "31": [2000, 2620, 3339, 4173, 5141, 6263, 7566, 9076, 10828, 12861, 15219, 17954, 21127, 24807, 29076, 34028, 39773, 46437, 54167, 63134], "32": [2000, 2620, 3339, 4173, 5141, 6263, 7566, 9076, 10828, 12861, 15219, 17954, 21127, 24807, 29076, 34028, 39773, 46437, 54167, 63134], "33": [2000, 2620, 3339, 4173, 5141, 6263, 7566, 9076, 10828, 12861, 15219, 17954, 21127, 24807, 29076, 34028, 39773, 46437, 54167, 63134], "34": [2200, 3152, 4256, 5537, 7023, 8747, 10746, 13066, 15756, 18877, 22498, 26697, 31569, 37220, 43775, 51379, 60200, 70432, 82301, 96070], "35": [8000, 9940, 12132, 14609, 17408, 20571, 24146, 28185, 32749, 37906, 43734, 50319, 57761, 66170, 75672, 86409, 98543, 112253, 127746, 145253], "36": [2000, 2320, 2691, 3121, 3621, 4200, 4872, 5652, 6556, 7605, 8822, 10234, 11872, 13771, 15975, 18531, 21496, 24935, 28925, 33553], "37": [2300, 2668, 3094, 3590, 4164, 4830, 5603, 6500, 7540, 8746, 10146, 11769, 13652, 15837, 18371, 21310, 24720, 28675, 33263, 38585], "38": [9000, 10740, 12758, 15099, 17815, 20966, 24620, 28860, 33777, 39482, 46099, 53775, 62679, 73007, 84989, 98887, 115009, 133711, 155404, 180569], "39": [7000, 8420, 10067, 11977, 14194, 16765, 19748, 23207, 27220, 31876, 37276, 43540, 50807, 59236, 69014, 80356, 93513, 108775, 126479, 147016], "40": [18000, 18852, 19715, 20591, 21480, 22380, 23294, 24220, 25159, 26111, 27077, 28056, 29049, 30055, 31076, 32111, 33161, 34225, 35304, 36398, 37508, 38633, 39774, 40931, 42104, 43293, 44499, 45722, 46963, 48220, 49495, 50788, 52099, 53429, 54777, 56143, 57529, 58935, 60360, 61805, 63270, 64756, 66263, 67790, 69339, 70910, 72503, 74118, 75756, 77416, 79100, 80807, 82539, 84294, 86074, 87880, 89710, 91566, 93448, 95356, 97291, 99253, 101243, 103260, 105306, 107380, 109483, 111616, 113779, 115972, 118195, 120450, 122736, 125055, 127405, 129789, 132206, 134657, 137142, 139662, 142217, 144808, 147436, 150100, 152801, 155541, 158318, 161135, 163990, 166886, 169823, 172800, 175820, 178881, 181985, 185133, 188325, 191562, 194843, 198171], "41": [2200, 3152, 4256, 5537, 7023, 8747, 10746, 13066, 15756, 18877, 22498, 26697, 31569, 37220, 43775, 51379, 60200, 70432, 82301, 96070], "42": [2000, 2620, 3339, 4173, 5141, 6263, 7566, 9076, 10828, 12861, 15219, 17954, 21127, 24807, 29076, 34028, 39773, 46437, 54167, 63134], "43": [2000, 2620, 3339, 4173, 5141, 6263, 7566, 9076, 10828, 12861, 15219, 17954, 21127, 24807, 29076, 34028, 39773, 46437, 54167, 63134], "44": [2500, 3200, 4011, 4953, 6046, 7313, 8784, 10489, 12468, 14762, 17425, 20513, 24095, 28250, 33070, 38661, 45147, 52671, 61398, 71522], "45": [2000, 2620, 3339, 4173, 5141, 6263, 7566, 9076, 10828, 12861, 15219, 17954, 21127, 24807, 29076, 34028, 39773, 46437, 54167, 63134], "46": [3000, 3779, 4684, 5734, 6951, 8364, 10002, 11902, 14107, 16664, 19630, 23071, 27063, 31693, 37064, 43294, 50521, 58904, 68629, 79910]};
+const mainFactor=[5, 1.0, 0.964, 0.9292959999999999, 0.8958413439999999, 0.8635910556159999, 0.8325017776138239, 0.8025317136197262, 0.773640571929416, 0.7457895113399571, 0.7189410889317185, 0.6930592097301767, 0.6681090781798903, 0.6440571513654142, 0.6208710939162593, 0.598519734535274, 0.576973024092004, 0.5562019952246918, 0.5361787233966029, 0.5168762893543252, 0.4982687429375695];
+const eta=add(section,'small');
+eta.style.cssText='display:block;color:#ffdf97;white-space:pre-line';
+identityLine.after(eta);
+function mainLevel(){
+ return Object.values(s.map||{}).find(x=>x?.gid===15)?.level??s.q.find(j=>gidOf(j)===15)?.level;
+}
+function secondsFor(j,main){
+ const base=buildTimes[gidOf(j)]?.[Number(j.level)];
+ return base?Math.round(base*(mainFactor[main]??1)/10)*10:0;
+}
+function updateEta(){
+ const now=Date.now();
+ const finish=Math.max(s.buildFinish||0,s.etaFinish||0,(!s.buildUnknown&&!s.buildFinish&&s.buildWake)||0);
+ if(wasLogin||(!s.q.length&&finish<=now)){eta.textContent='';return}
+ let seconds=Math.max(0,(finish-now)/1000),unknown=0,random=0;
+ const initial=mainLevel();
+ let main=initial;
+ if(s.etaMain&&finish>now)main=s.etaMain;
+ for(const [i,j] of s.q.entries()){
+  if(j.sent)continue;
+  const time=secondsFor(j,main);
+  if(!time)unknown++;
+  seconds+=time;
+  if(gidOf(j)===15)main=Number(j.level)+1;
+  if(!s.fast){
+   if(j.openAt)seconds+=Math.max(0,(j.openAt-now)/1000);
+   else if(i||!s.resume||s.resume.id!==j.id){random++;seconds+=101}
+  }
+ }
+ const mins=Math.round(seconds/60);
+ const end=new Date(now+seconds*1000);
+ const clock=end.toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit',hour12:false});
+ const day=end.toDateString()===new Date(now).toDateString()?'':' '+end.getDate()+'/'+(end.getMonth()+1);
+ const margin=Math.ceil(random*99/60);
+ const partial=unknown||s.buildUnknown;
+ eta.textContent=(partial?'Tạm tính':s.run||!s.q.length?'Còn khoảng':'Nếu bắt đầu bây giờ')+' '+(mins>=60?Math.floor(mins/60)+' giờ ':'')+mins%60+' phút'+(margin?' (±'+margin+' phút do chờ)':'')+
+  (partial?'\n'+(unknown?'Thiếu thời gian của '+unknown+' mục.':'Chưa rõ giờ xây xong.'):'\nDự kiến xong '+clock+day)+
+  (initial==null?' · Tạm tính Nhà chính cấp 1':'');
+ eta.title='Tính lần lượt theo thứ tự hàng chờ, tốc độ x1. Khoảng ± chỉ tính chờ ngẫu nhiên 2–200 giây mỗi lượt. Chưa tính thiếu tài nguyên, gián đoạn hoặc đổi tốc độ.';
+}
+if(!wasLogin){
+ const live=buildSeconds();
+ if(live>0){s.etaFinish=Date.now()+live*1000}
+}
+refreshEta=updateEta;
+setInterval(()=>{if(valid())updateEta()},30000);
+
 if(!wasLogin){snapshot();captureTrainingCost();analyze()}
 setTimeout(()=>{
  if(valid()&&village()!==s.owner){
