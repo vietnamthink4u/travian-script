@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.13
+// @version      1.1.14
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
 // @match        https://lobby.legends.travian.com/account*
@@ -445,7 +445,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.13');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.14');
 const statusLine=add(section,'div');
 const identityLine=add(section,'small');
 const playerTitle=account.startsWith('n')?userLabel():'#'+account;
@@ -1228,28 +1228,17 @@ function planQueue(input,targets=[],priority=false){
 function arrange(){
  if(s.run||!s.q.length)return;
  try{
-  const prerequisites=[];
   const latest=s.q.at(-1);
   const wanted=s.q.filter(j=>j.popup&&j.kind!=='Mỏ'&&(j===latest||sameSite(j,latest)||j.waitingSite));
-  for(const j of wanted){
-   const g=gidOf(j),rule=rules[g];
-   if(!rule)continue;
-   if(!j.level)prerequisites.push(...rule.needs);
-   prerequisites.push(...(j.requires||[]).filter(([id])=>id!==g));
-   const cost=rule.cost[j.level];
-   if(cost){
-    if(g!==10)prerequisites.push([10,capLevel(Math.max(...cost.slice(0,3)))]);
-    if(g!==11)prerequisites.push([11,capLevel(cost[3])]);
-   }
-  }
+  // Resolve dependencies when visiting the dependent row. Only explicit strategy targets take priority.
   if(siteConflict())return say(siteConflict());
-  const {result,missing}=planQueue(s.q,prerequisites);
+  const {result,missing}=planQueue(s.q);
   for(const j of wanted)j.waitingSite=!!missing.length;
   save();
   if(missing.length)return say('Đã giữ yêu cầu. Chọn ô rồi dùng + Xây mới cho '+missing.join(', ')+'. Với mỏ, mở trang Tài nguyên để đọc cấp.');
   const diff=result.length-s.q.length;
   s.q=result;render();
-  if(diff)say('Đã sắp xếp điều kiện · '+s.q.length+' lượt. Kiểm tra rồi bấm Chạy.');
+  if(diff)say('Đã chèn điều kiện ngay trước mục cần xây · '+s.q.length+' lượt. Kiểm tra rồi bấm Chạy.');
  }catch(e){say(e.message)}
 }
 const strategy=add(section,'details');
