@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.9
+// @version      1.1.10
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
 // @run-at       document-idle
@@ -381,7 +381,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.9');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.10');
 const statusLine=add(section,'div');
 const identityLine=add(section,'small');
 const playerTitle=account.startsWith('n')?userLabel():'#'+account;
@@ -2110,7 +2110,7 @@ window.addEventListener('pageshow',e=>{
  s=latest;selectVillage();readPick();slots.clear();render();report('Đã đồng bộ khi quay lại trang');resumeQueue();
 });
 const loginFlag=key+'.loginAttempt';
-let loginWaiting=false,loginTimer,loginUntil=0;
+let manualEntry=false,loginWaiting=false,loginTimer,loginUntil=0;
 const visibleLogin=e=>e?.getClientRects().length&&getComputedStyle(e).visibility==='visible';
 function loginGuard(){
  if(localStorage.getItem(pinKey)!==account){clearTimeout(timer);clearTimeout(loginTimer);return true}
@@ -2137,9 +2137,16 @@ function loginGuard(){
   say('Đã bấm đăng nhập một lần. Nếu chưa vào game, hãy kiểm tra đăng nhập hoặc xác minh thủ công.');return true;
  }
  const form=pass?.form;
- const user=form&&[...form.querySelectorAll('input[type=email],input[type=text],input:not([type])')].find(visibleLogin);
- if(!form||!user||!user.value.trim()||!pass.value){
-  say('Chờ Edge điền tài khoản và mật khẩu. Nếu ô trống, hãy đăng nhập thủ công.');return true;
+ const user=form&&[...form.querySelectorAll('input[autocomplete=username],input[type=email],input[type=text],input:not([type])')].find(visibleLogin);
+ if(!form||!user){
+  say('Chưa tìm thấy biểu mẫu đăng nhập đầy đủ.');return true;
+ }
+ // Chromium may paint autofilled fields before exposing their values to page scripts.
+ const filled=e=>e.matches(':-webkit-autofill')||!e.matches(':placeholder-shown')&&e.value.length>0;
+ if(manualEntry){say('Bạn đang nhập thông tin. Hãy bấm Đăng nhập khi hoàn tất.');return true}
+ if(!filled(user)||!filled(pass)){
+  say(Date.now()<loginUntil?'Đang chờ Edge tự điền hai ô đăng nhập.':'Edge chưa xác nhận tự điền. Bấm vào vùng trống trên trang để kiểm tra lại.');
+  return true;
  }
  const hold=reason=>{say(reason);return true};
  const shown=selector=>[...form.querySelectorAll(selector)].some(visibleLogin);
@@ -2168,6 +2175,14 @@ function loginGuard(){
  try{b.click()}finally{window.removeEventListener('submit',guardSubmit,true)}
  return true;
 }
+function wakeLogin(e){
+ if(e.isTrusted&&e.type==='beforeinput'&&e.inputType==='insertText'&&e.data!=null&&loginPage()&&e.target.matches?.('input')){manualEntry=true;return}
+ if(!e.isTrusted||!loginWaiting||!loginPage()||sessionStorage.getItem(loginFlag))return;
+ if(e.target.closest?.('button,a,[type=submit]'))return;
+ loginUntil=Date.now()+30000;
+ clearTimeout(loginTimer);loginTimer=setTimeout(loginGuard,400);
+}
+for(const event of ['focus','beforeinput','input','change','pointerup','visibilitychange'])window.addEventListener(event,wakeLogin,true);
 document.addEventListener('click',e=>{
  const a=e.target.closest?.('a,button');
  if((s.run||s.tripAuto||s.explore)&&e.isTrusted&&a&&(/^\/(logout|logout.php)\/?$/.test(a.pathname)||/^(dang xuat|log ?out|sign out)$/.test(clean(a.innerText)))){clearTimeout(tripTimer);delete s.tripAuto;delete s.startAfterTrip;delete s.tripPending;delete s.tripAt;s.explore=false;stop('Đã dừng khi bạn đăng xuất.')}
