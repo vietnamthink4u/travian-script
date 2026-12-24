@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.11
+// @version      1.1.12
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
 // @match        https://lobby.legends.travian.com/account*
@@ -445,7 +445,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.11');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.12');
 const statusLine=add(section,'div');
 const identityLine=add(section,'small');
 const playerTitle=account.startsWith('n')?userLabel():'#'+account;
@@ -846,27 +846,35 @@ function reopen(j){
 }
 // Đọc đồng hồ hàng xây, tránh giờ máy chủ và đồng hồ hành quân.
 function buildSeconds(){
- const timers=[...document.querySelectorAll('.buildingList .timer,#buildingList .timer,.buildingQueue .timer,.buildingList time,.buildingQueue time')].filter(t=>t.getClientRects().length);
  const parse=text=>{
-  const m=clean(text).match(/(?:^|[^\d:])(\d{1,3})\s*:\s*([0-5]\d)\s*:\s*([0-5]\d)(?!\d)/);
+  const m=clean(text).split(/hoan thanh luc|finished at|completion at/)[0].match(/(?:^|[^\d:])(\d{1,3})\s*:\s*([0-5]\d)\s*:\s*([0-5]\d)(?!\d)/);
   return m?3600*Number(m[1])+60*Number(m[2])+Number(m[3]):null;
  };
- for(const t of timers){
-  const n=parse(t.innerText);
-  if(n!==null)return n;
-  const v=t.getAttribute('value')||t.dataset.seconds;
-  if(/^\d+$/.test(v))return Number(v);
+ const visible=e=>e.getClientRects().length&&getComputedStyle(e).visibility==='visible';
+ let busy=false;
+ for(const box of document.querySelectorAll('.buildingList,#buildingList,.buildingQueue,#buildingQueue,.constructionQueue')){
+  if(!visible(box))continue;
+  const text=clean(box.innerText);
+  if(/tiep vien|troop movements|quan doi dang/.test(text))continue;
+  for(const t of box.querySelectorAll('.timer,time,[data-seconds]')){
+   if(!visible(t)||t.closest('.troopMovements,#movements,.finishTime,.completionTime'))continue;
+   const n=parse(t.innerText);
+   if(n!==null){if(n>0)return n;continue}
+   const v=t.dataset.seconds||t.getAttribute('value');
+   if(/^\d+$/.test(v)&&+v>0&&+v<31536000)return +v;
+  }
+  if(/(?:cap|level)\s*\d+/.test(text)&&/hoan thanh luc|finished at|completion at|hoan tat cong trinh ngay lap tuc/.test(text)){
+   const n=parse(text);
+   if(n>0)return n;
+   if(n===null)busy=true;
+  }
  }
- const section=clean(document.body.innerText).match(/(?:kien truc|construction|building queue)\s*:\s*(.{0,250})/);
- if(section){
-  const line=section[1].split(/hoan thanh luc|finished at|completion at/)[0];
-  const n=parse(line);
-  if(n!==null)return n;
-  if(/hoan tat cong trinh ngay lap tuc|hoan thanh luc/.test(section[1]))return -1;
- }
- return timers.length?-1:null;
+ return busy?-1:null;
 }
 function sleepUntilBuild(){
+ if(s.buildUnknown&&buildSeconds()===null){
+  delete s.buildUnknown;delete s.buildWake;delete s.buildFinish;delete s.clockRetry;save();return false;
+ }
  const ms=s.buildWake-Date.now();
  if(!(ms>0))return false;
  const j=s.q[0];
@@ -879,15 +887,29 @@ function waitForConstruction(j){
  if(sleepUntilBuild())return true;
  const seconds=buildSeconds();
  delete s.buildWake;delete s.buildUnknown;
- if(seconds===null){delete s.etaFinish;delete s.etaMain;delete s.buildFinish;return false}
+ if(seconds===null){delete s.clockProbe;delete s.clockRetry;delete s.lastClock;delete s.etaFinish;delete s.etaMain;delete s.buildFinish;return false}
+ if(seconds<0&&s.clockProbe===j.id&&j.id)return false;
+ const stale=seconds<0||(seconds===s.lastClock&&s.buildFinish<=Date.now()+11000&&seconds>0);
+ if(stale){
+  s.clockRetry=(s.clockRetry||0)+1;
+  if(s.clockRetry===2){
+   save();say('Đồng hồ chưa cập nhật. Đang tải lại để kiểm tra hàng xây…');
+   later(()=>location.reload(),1200);return true;
+  }
+  if(s.clockRetry>2){
+   s.clockProbe=j.id;delete s.clockRetry;delete s.lastClock;delete s.buildFinish;save();
+   report('Đồng hồ chưa rõ sau tải lại. Kiểm tra trực tiếp ô đầu.');return false;
+  }
+ }else delete s.clockRetry;
+ s.lastClock=seconds;
  delete j.openAt;delete j.openDelay;
  const now=Date.now();
  const finish=now+seconds*1000;
  const early=s.buildFinish&&Math.abs(finish-s.buildFinish)<3000;
  const offset=seconds===0&&s.buildFinish?10:early||seconds<=10?2:Math.floor(Math.random()*21)-10;
- s.buildUnknown=seconds<0;
- s.buildWake=seconds<0?now+60000:finish+offset*1000;
- s.etaFinish=seconds>0?finish:0;s.buildFinish=finish;
+ s.buildUnknown=stale;
+ s.buildWake=stale?now+5000:finish+offset*1000;
+ if(!stale){s.etaFinish=finish;delete s.clockProbe}if(!stale||seconds<0)s.buildFinish=finish;
  save();
  return sleepUntilBuild();
 }
@@ -2661,7 +2683,7 @@ function updateEta(){
 }
 if(!wasLogin){
  const live=buildSeconds();
- if(live>0){s.etaFinish=Date.now()+live*1000}
+ if(live>0&&!s.clockRetry){s.etaFinish=Date.now()+live*1000}
 }
 refreshEta=updateEta;
 setInterval(()=>{if(valid())updateEta()},30000);
