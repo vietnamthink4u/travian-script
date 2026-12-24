@@ -1,8 +1,12 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.10
+// @version      1.1.11
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
+// @match        https://lobby.legends.travian.com/account*
+// @grant        GM_openInTab
+// @grant        GM_getValue
+// @grant        GM_setValue
 // @run-at       document-idle
 // @noframes
 // @grant        GM_registerMenuCommand
@@ -11,6 +15,50 @@
 // ==/UserScript==
 (() => {
 'use strict';
+const lobbyOrigin='https://lobby.legends.travian.com';
+const lobbyKey=id=>'travian.lobby.request.'+id;
+if(location.origin===lobbyOrigin){
+ const helper=location.hash==='#resume-ts9';
+ const note=document.createElement('div');
+ note.style.cssText='position:fixed;bottom:16px;right:16px;background:#16372f;color:white;padding:14px;z-index:2147483647;border-radius:10px';
+ const show=t=>{note.textContent=t;if(!note.isConnected)document.body.append(note)};
+ const norm=t=>String(t||'').normalize('NFC').replace(/\s+/g,' ').trim().toLowerCase();
+ function cards(){
+  const matches={TS2:[],TS9:[]};
+  const play=[...document.querySelectorAll('button,a,[role=button],input[type=button],input[type=submit],div,span')]
+   .filter(e=>e.childElementCount<5&&/^(chơi ngay|play now)$/.test(norm(e.textContent||e.value))&&e.getClientRects().length);
+  const buttons=new Set(play.map(e=>e.closest('button,a,[role=button]')||e));
+  for(const b of buttons){
+   if(b.matches(':disabled,[aria-disabled=true],.disabled')||b.closest('form [type=password]'))continue;
+   for(let card=b.parentElement;card&&card!==document.body;card=card.parentElement){
+    if([...buttons].some(x=>x!==b&&card.contains(x)&&!x.contains(b)&&!b.contains(x)))break;
+    const text=norm(card.innerText);
+    if(/đang xóa|đang xoá|deletion|deleting/.test(text))break;
+    const id=/\beurope\s+2\b/.test(text)?'TS2':/\basia\s+9\b/.test(text)?'TS9':'';
+    if(id){matches[id].push(b);break}
+   }
+  }
+  return matches;
+ }
+ const started=Date.now();
+ function check(){
+  if(!/^\/account\/?$/.test(location.pathname))return;
+  const found=cards(),ids=(helper?['TS9']:['TS2','TS9']).filter(id=>found[id].length===1);
+  if(ids.length<(helper?1:2)&&Date.now()-started<12000)return setTimeout(check,750);
+  const todo=ids.filter(id=>Date.now()-Number(localStorage.getItem(lobbyKey(id)))>120000);
+  if(!todo.length)return show(ids.length?'Đã thử mở máy chủ gần đây. Kiểm tra các tab game.':'Chưa nhận diện được nút Chơi ngay của TS2 hoặc TS9.');
+  const id=todo[0],b=found[id][0];
+  if(todo.length===2)GM_openInTab(lobbyOrigin+'/account#resume-ts9',{active:false,insert:true});
+  const now=Date.now();
+  localStorage.setItem(lobbyKey(id),String(now));
+  GM_setValue(lobbyKey(id),now);
+  show('Đã chọn Chơi ngay · '+id+'. Nếu Edge chặn tab mới, hãy cho phép cửa sổ bật lên cho Lobby.');
+  if(b.matches('a[target="_blank"]'))b.target='_self';
+  b.click();
+ }
+ setTimeout(check,1200);
+ return;
+}
 const server=location.hostname.startsWith('ts2.')?'TS2':'TS9';
 const base=server.toLowerCase()+'.queue.v2';
 const pinKey=base+'.profile',tabKey=base+'.active';
@@ -218,6 +266,22 @@ const queueFile=server+'-U'+account+'-V'+home+'.json';
 
 let s={q:[]},warning='';
 try{
+ const backup=key+'.lobby';
+ if(!wasLogin&&valid()&&typeof GM_getValue==='function'){
+  const requested=Number(GM_getValue(lobbyKey(server),0));
+  const copy=JSON.parse(localStorage.getItem(backup)||'null');
+  if(copy&&sessionStorage.getItem(key))localStorage.removeItem(backup);
+  if(copy&&requested>=copy.at&&Date.now()-requested<120000&&requested-copy.at<1800000){
+   if(!sessionStorage.getItem(key))sessionStorage.setItem(key,copy.data);
+   localStorage.removeItem(backup);
+  }
+ }
+ window.addEventListener('pagehide',()=>{
+  if(wasLogin||profilePin()!==account)return;
+  const data=sessionStorage.getItem(key);
+  if(data&&(s.run||s.explore||s.tripAuto))localStorage.setItem(backup,JSON.stringify({at:Date.now(),data}));
+  else localStorage.removeItem(backup);
+ });
  const data=JSON.parse(sessionStorage.getItem(key)||'{"q":[]}');
  if(data.owner&&data.owner!==home||data.account&&data.account!==account||!Array.isArray(data.q)||!data.q.every(j=>j&&j.v===home&&typeof j.title==='string'))throw Error();
  s=data;
@@ -381,7 +445,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.10');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.11');
 const statusLine=add(section,'div');
 const identityLine=add(section,'small');
 const playerTitle=account.startsWith('n')?userLabel():'#'+account;
