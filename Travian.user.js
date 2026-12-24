@@ -1,7 +1,8 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.14
+// @version      1.1.15
 // @match        https://ts9.x1.asia.travian.com/*
+// @match        https://ts8.x1.international.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
 // @match        https://lobby.legends.travian.com/account*
 // @grant        GM_openInTab
@@ -18,13 +19,13 @@
 const lobbyOrigin='https://lobby.legends.travian.com';
 const lobbyKey=id=>'travian.lobby.request.'+id;
 if(location.origin===lobbyOrigin){
- const helper=location.hash==='#resume-ts9';
+ const helper=location.hash.match(/^#resume-(ts[289])$/)?.[1].toUpperCase();
  const note=document.createElement('div');
  note.style.cssText='position:fixed;bottom:16px;right:16px;background:#16372f;color:white;padding:14px;z-index:2147483647;border-radius:10px';
  const show=t=>{note.textContent=t;if(!note.isConnected)document.body.append(note)};
  const norm=t=>String(t||'').normalize('NFC').replace(/\s+/g,' ').trim().toLowerCase();
  function cards(){
-  const matches={TS2:[],TS9:[]};
+  const matches={TS2:[],TS9:[],TS8:[]};
   const play=[...document.querySelectorAll('button,a,[role=button],input[type=button],input[type=submit],div,span')]
    .filter(e=>e.childElementCount<5&&/^(chơi ngay|play now)$/.test(norm(e.textContent||e.value))&&e.getClientRects().length);
   const buttons=new Set(play.map(e=>e.closest('button,a,[role=button]')||e));
@@ -34,7 +35,7 @@ if(location.origin===lobbyOrigin){
     if([...buttons].some(x=>x!==b&&card.contains(x)&&!x.contains(b)&&!b.contains(x)))break;
     const text=norm(card.innerText);
     if(/đang xóa|đang xoá|deletion|deleting/.test(text))break;
-    const id=/\beurope\s+2\b/.test(text)?'TS2':/\basia\s+9\b/.test(text)?'TS9':'';
+    const id=/\beurope\s+2\b/.test(text)?'TS2':/\basia\s+9\b/.test(text)?'TS9':/\binternational\s+8\b/.test(text)?'TS8':'';
     if(id){matches[id].push(b);break}
    }
   }
@@ -43,12 +44,12 @@ if(location.origin===lobbyOrigin){
  const started=Date.now();
  function check(){
   if(!/^\/account\/?$/.test(location.pathname))return;
-  const found=cards(),ids=(helper?['TS9']:['TS2','TS9']).filter(id=>found[id].length===1);
+  const found=cards(),ids=(helper?[helper]:['TS2','TS9','TS8']).filter(id=>found[id].length===1);
   if(ids.length<(helper?1:2)&&Date.now()-started<12000)return setTimeout(check,750);
   const todo=ids.filter(id=>Date.now()-Number(localStorage.getItem(lobbyKey(id)))>120000);
-  if(!todo.length)return show(ids.length?'Đã thử mở máy chủ gần đây. Kiểm tra các tab game.':'Chưa nhận diện được nút Chơi ngay của TS2 hoặc TS9.');
+  if(!todo.length)return show(ids.length?'Đã thử mở máy chủ gần đây. Kiểm tra các tab game.':'Chưa nhận diện được nút Chơi ngay của TS2, TS9 hoặc TS8.');
   const id=todo[0],b=found[id][0];
-  if(todo.length===2)GM_openInTab(lobbyOrigin+'/account#resume-ts9',{active:false,insert:true});
+  for(const extra of todo.slice(1))GM_openInTab(lobbyOrigin+'/account#resume-'+extra.toLowerCase(),{active:false,insert:true});
   const now=Date.now();
   localStorage.setItem(lobbyKey(id),String(now));
   GM_setValue(lobbyKey(id),now);
@@ -59,7 +60,8 @@ if(location.origin===lobbyOrigin){
  setTimeout(check,1200);
  return;
 }
-const server=location.hostname.startsWith('ts2.')?'TS2':'TS9';
+const server={'ts2.x1.europe.travian.com':'TS2','ts8.x1.international.travian.com':'TS8','ts9.x1.asia.travian.com':'TS9'}[location.hostname];
+if(!server)return;
 const base=server.toLowerCase()+'.queue.v2';
 const pinKey=base+'.profile',tabKey=base+'.active';
 const numberId=x=>/^[1-9]\d{0,14}$/.test(x||'')?String(x):'';
@@ -445,7 +447,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.14');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.15');
 const statusLine=add(section,'div');
 const identityLine=add(section,'small');
 const playerTitle=account.startsWith('n')?userLabel():'#'+account;
