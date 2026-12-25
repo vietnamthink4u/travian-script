@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.15
+// @version      1.1.16
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts8.x1.international.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
@@ -447,7 +447,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.15');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.16');
 const statusLine=add(section,'div');
 const identityLine=add(section,'small');
 const playerTitle=account.startsWith('n')?userLabel():'#'+account;
@@ -475,10 +475,7 @@ displayVillage();
 const villageObserver=new MutationObserver(displayVillage);
 for(const node of document.querySelectorAll(villagePanel))villageObserver.observe(node,{childList:true,characterData:true,subtree:true,attributes:true,attributeFilter:['class','aria-current','data-did','data-village-id']});
 add(section,'ol');
-const label=add(section,'label');
-add(label,'input').type='checkbox';
-label.append(' Bù từ túi tướng');
-add(section,'div','Chạy: chờ 2–200 giây. Chạy ngay: bỏ chờ ngẫu nhiên.');
+const runHelp=add(section,'div','Chạy: chờ 2–200 giây. Chạy ngay: bỏ chờ ngẫu nhiên.');
 const extra=add(section,'div');
 const exchangeLabel=add(extra,'label');
 const exchangeOpt=add(exchangeLabel,'input');
@@ -532,7 +529,6 @@ function render(){
   };
  }
  return li}));
- el('input').checked=!!s.hero;
  save();
 }
 function stop(msg){delete s.buildWake;delete s.buildFinish;delete s.buildUnknown;delete s.transfer;if(s.q[0]){delete s.q[0].openAt;delete s.q[0].openDelay;}s.reason=msg;delete s.resume;delete s.afterBuild;opening=false;if(!s.explore)cancelStep();s.run=false;render();say(msg)}
@@ -543,7 +539,6 @@ function button(label,fn){
   try{await fn()}catch(err){stop(label+' gặp lỗi '+String(err).slice(0,130))}
  });el('section').append(b);
 }
-el('input').onchange=e=>{s.hero=e.target.checked;stop('Đã đổi cài đặt. Bấm Chạy để tiếp tục.')};
 // Chỉ dùng lại phần tử đã mở mỏ trong tab hiện tại.
 const slots=new Map();
 function mapKey(t){
@@ -1814,7 +1809,7 @@ function openRed(j,red){
   const preview=ok&&transferPreview(ok,red);
   if(!preview&&++tries<12)return later(check,400);
   if(!preview)return stop(ok?'Không xác minh được lượng bù. Chưa chuyển.':'Không thấy nút Chuyển mục đã chọn.');
-  send(j,'used',ok,()=>s.hero&&confirm()===ok&&transferPreview(ok,red)===preview);
+  send(j,'used',ok,()=>confirm()===ok&&transferPreview(ok,red)===preview);
  }
  later(check,500);
 }
@@ -1903,7 +1898,7 @@ function tick(){
   if(!newSite()||!buildTypes.has(j.name)||j.level!==0||siteCard(j.name)!==root)return stop('Không xác nhận được '+j.title+'.');
   const free=()=>find(root,buildFree);
   const b=free();
-  if(!b&&s.hero&&!j.used){
+  if(!b&&!j.used){
    const red=costLine(root)||redCost(root);
    if(red&&root.contains(red.cell)&&siteCard(j.name)===root){
     report('Bù cho '+j.title+' · '+j.field);
@@ -1917,7 +1912,7 @@ function tick(){
  if(upgrade&&Number(clean(upgrade.innerText||upgrade.value).match(/\d+$/)[0])===c.level+1){
   return send(j,'sent',upgrade);
  }
- if(s.hero&&!j.used){
+ if(!j.used){
   const red=costLine(root)||redCost(root);
   if(red)return openRed(j,red);
  }
@@ -1925,7 +1920,7 @@ function tick(){
  if(j.popup&&!d.every(Number.isFinite)){
   const exchange=find(root,/^trao doi tai nguyen$/);
   const shortage=/du tai nguyen luc|trao doi tai nguyen/.test(clean(root.innerText));
-  if(shortage&&s.hero&&!j.used){
+  if(shortage&&!j.used){
    const msg='Chưa đọc được ô đỏ. Trao đổi tài nguyên '+(exchange?'đang bật.':'đang khóa hoặc không khả dụng.');
    if(j.lastNotice!==msg){report(msg);j.lastNotice=msg}
    if(s.exchange&&exchange&&!j.exchangeOpened){
@@ -1939,7 +1934,7 @@ function tick(){
  if(!d.every(Number.isFinite))return stop('Không đọc đủ bốn loại tài nguyên hoặc nút nâng cấp.');
  if(!d.some(Boolean))return wait('Chưa có nút nâng cấp khả dụng.');
  const msg='Thiếu gỗ, đất, sắt, lúa lần lượt '+d.join(' / ');
- if(!s.hero||j.used)return wait(msg);
+ if(j.used)return wait(msg);
  const fill=find(root,/^(use resources from (the )?hero[’']?s? inventory|lay tai nguyen tu tui tuong|su dung tai nguyen tu tui tuong|chuyen tai nguyen)$/);
  if(!fill)return wait(msg+'\nKhông thấy nút bù từ tướng.');
  const dialog=[...document.querySelectorAll('[role=dialog],.dialog')].find(x=>!x.contains(fill)&&x.getClientRects().length);
@@ -2375,7 +2370,7 @@ receive.onclick=()=>{
  if(!confirm('Đúng tài khoản và làng? Thay '+s.q.length+' mục bằng '+pending.q.length+' mục? Máy gửi phải dừng.'))return;
  cancelStep();slots.clear();clearPick();opening=false;
  if(pending.legacy)sessionStorage.setItem(legacyTaken,account);
- s={q:pending.q,hero:s.hero,exchange:s.exchange,run:false,explore:false};pending=null;receive.hidden=true;
+ s={q:pending.q,exchange:s.exchange,run:false,explore:false};pending=null;receive.hidden=true;
  render();syncMsg.textContent='Đã nhận. Kiểm tra danh sách rồi bấm Chạy.';say(syncMsg.textContent);
 };
 // A legacy queue has no player ID. Only offer a stopped, same-village local copy.
@@ -2639,7 +2634,7 @@ const upgradePanel=fold('Nâng cấp',[goalLabel,actionByText('+ Thêm'),extend,
 const tripPanel=fold('Thám hiểm',[actionByText('Thám hiểm ngay'),actionByText('Tự thám hiểm'),actionByText('Dừng thám hiểm')]);
 tripStatus=add(section,'small');statusLine.after(tripStatus);tripStatus.style.display='block';
 const mapPanel=[...section.children].find(e=>e.tagName==='DETAILS'&&e.textContent.startsWith('Tìm đất'));
-const settings=fold('Cài đặt và chẩn đoán',[label.nextElementSibling,extra,debugBox]);
+const settings=fold('Cài đặt và chẩn đoán',[runHelp,extra,debugBox]);
 section.append(upgradePanel,strategy,tasks,tripPanel,mapPanel,syncPanel,settings);
 for(const d of section.querySelectorAll(':scope > details')){
  const pref=key+'.open.'+d.firstElementChild.textContent;
