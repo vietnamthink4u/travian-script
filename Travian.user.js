@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.16
+// @version      1.1.17
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts8.x1.international.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
@@ -21,7 +21,7 @@ const lobbyKey=id=>'travian.lobby.request.'+id;
 if(location.origin===lobbyOrigin){
  const helper=location.hash.match(/^#resume-(ts[289])$/)?.[1].toUpperCase();
  const note=document.createElement('div');
- note.style.cssText='position:fixed;bottom:16px;right:16px;background:#16372f;color:white;padding:14px;z-index:2147483647;border-radius:10px';
+ note.style.cssText='position:fixed;bottom:16px;left:16px;background:#16372f;color:white;padding:14px;z-index:2147483647;border-radius:10px';
  const show=t=>{note.textContent=t;if(!note.isConnected)document.body.append(note)};
  const norm=t=>String(t||'').normalize('NFC').replace(/\s+/g,' ').trim().toLowerCase();
  function cards(){
@@ -185,7 +185,7 @@ function notice(text,action,fn){
  let box=document.getElementById('travian-identity-note');
  if(!box){
   box=document.createElement('aside');box.id='travian-identity-note';
-  box.style.cssText='position:fixed;bottom:16px;right:16px;max-width:335px;background:#16372f;color:white;font:15px/1.5 Arial;z-index:2147483647;padding:16px;border-radius:12px';
+  box.style.cssText='position:fixed;bottom:16px;left:16px;max-width:335px;background:#16372f;color:white;font:15px/1.5 Arial;z-index:2147483647;padding:16px;border-radius:12px';
   document.body.append(box);
  }
  box.textContent=server+' · '+text;
@@ -372,8 +372,18 @@ for(const [i,names] of catalog.entries())for(const label of names.split('|')){
  buildTypes.set(name,[label,({'kho lua':'granary','nha kho':'warehouse','ho bay':'trapper','tuong thanh':'city wall','tuong rao':'palisade','tuong dat':'earth wall'})[name]||name,i]);
 }
 function categoryLink(i){
- const links=[...document.querySelectorAll('.buildingList a,.buildingList button,[role=tab],.contentPage .tabItem a')].filter(x=>active(x)&&clean(x.innerText)===clean(sections[i]));
- return links.length===1?links[0]:null;
+ if(!sections[i])return null;
+ const tabs='a,button,[role=tab],[role=button],li,.tabItem,.tab';
+ const links=new Set();
+ for(const node of document.querySelectorAll(tabs+',.contentPage span,.contentPage div')){
+  if(node.textContent.length>60||!node.getClientRects().length||clean(node.innerText)!==clean(sections[i]))continue;
+  const x=node.closest('a,button,[role=tab],[role=button]')||node.closest('li,.tabItem,.tab')||node;
+  if(!active(x)||x.closest('.requirements,.prerequisites,.buildingListItem'))continue;
+  if(!x.matches('a,button,[role=tab],[role=button]')&&!sections.every(t=>clean(x.parentElement?.parentElement?.innerText).includes(clean(t))))continue;
+  links.add(x);
+ }
+ const unique=[...links].filter(x=>![...links].some(y=>x!==y&&x.contains(y)));
+ return unique.length===1?unique[0]:null;
 }
 const wallTribes=new Map([['tuong thanh','Romans'],['tuong dat','Teutons'],['tuong rao','Gauls']]);
 const walls=[...wallTribes.keys()];
@@ -383,9 +393,10 @@ function wallLabel(name,label){
 function switchCategory(j){
  if(walls.includes(j?.name))return false;
  if(j?.kind!=='Xây mới'||!newSite()||s.resume?.id!==j.id||s.resume.switched||siteCard(j.name))return false;
- const link=categoryLink(j.category??buildTypes.get(j.name)?.[2]);
+ const group=buildTypes.get(j.name)?.[2]??j.category;
+ const link=categoryLink(group);
  if(!link||link.closest('.active,[aria-selected=true]')||link.href&&new URL(link.href,location.href).origin!==location.origin)return false;
- s.resume.switched=true;save();link.click();return true;
+ s.resume.switched=true;s.resume.at=Date.now();j.category=group;save();say("Đang mở "+sections[group]+" để tìm "+j.title);link.click();return true;
 }
 function siteCard(name){
  if(!buildTypes.has(name))return null;
@@ -430,7 +441,7 @@ function current(){
 const panel=document.createElement('div');
 panel.id='ts9-control';
 function showPanel(){
- panel.style.cssText='all:initial!important;display:block!important;position:fixed!important;inset:auto 12px 12px auto!important;z-index:2147483647!important;max-height:95vh!important;overflow:auto!important';
+ panel.style.cssText='all:initial!important;display:block!important;position:fixed!important;inset:auto auto 12px 12px!important;z-index:2147483647!important;max-height:95vh!important;overflow:auto!important';
  panel.removeAttribute('hidden');
  if(!panel.isConnected)document.documentElement.append(panel);
  if(panel.showPopover){
@@ -447,7 +458,12 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.16');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.17');
+const collapse=add(section,'button','−');
+collapse.type='button';collapse.title='Thu gọn hoặc mở bảng';collapse.style.float='right';
+add(ui,'style','section.compact > :not(b):not(button.foldControl){display:none!important}section.compact{width:190px}');
+collapse.className='foldControl';
+collapse.onclick=()=>{collapse.textContent=section.classList.toggle('compact')?'+':'−'};
 const statusLine=add(section,'div');
 const identityLine=add(section,'small');
 const playerTitle=account.startsWith('n')?userLabel():'#'+account;
@@ -2324,10 +2340,12 @@ function resumeQueue(){
  }
 if(s.run&&s.q[0]?.popup&&!s.explore){
  say('Đang khôi phục hàng đợi sau khi tải lại…');
- later(()=>{
-  if(switchCategory(s.q[0]))return resumeQueue();
+ let retries=0;
+ later(function restoreSite(){
+  if(switchCategory(s.q[0]))return later(restoreSite,500);
   const j=s.q[0],c=current(),r=s.resume;
-  if(j.kind==='Xây mới'&&newSite()&&!c)return stop('Chưa thấy '+j.title+' trong ô trống. Kiểm tra điều kiện xây.');
+  if(j.kind==='Xây mới'&&!c&&r?.id===j.id&&retries++<12)return later(restoreSite,500);
+  if(j.kind==='Xây mới'&&newSite()&&!c)return stop('Chưa thấy '+j.title+' trong nhóm '+(sections[buildTypes.get(j.name)?.[2]]||'đã chọn')+'. Kiểm tra điều kiện xây.');
   delete s.resume;save();
   if(c&&r?.id===j.id&&Date.now()-r.at<15000&&c.name===j.name&&c.v===j.v&&confirmedLevel(j,c.level))return;
   if(c&&r?.id===j.id&&Date.now()-r.at<15000&&c.name===j.name&&c.level===j.level&&c.v===j.v){
