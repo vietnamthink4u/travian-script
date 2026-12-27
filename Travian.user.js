@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.19
+// @version      1.1.22
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts8.x1.international.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
@@ -459,7 +459,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.19');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.22');
 const collapse=add(section,'button','−');
 collapse.type='button';collapse.title='Thu gọn hoặc mở bảng';collapse.style.float='right';
 add(ui,'style','section.compact > :not(b):not(button.foldControl){display:none!important}section.compact{width:190px}');
@@ -1149,6 +1149,7 @@ function snapshot(){
   found[aid]={aid,gid,level,name:name&&gidOf({name})===gid?name:clean(names[gid]),screen:location.pathname};
  }
  if(town)for(const [i,t] of scanTown()){
+  if(!t)continue;
   const aid=+t.field?.split(':')[1],gid=[25,10,11,15][i];
   if(aid>=19&&aid<=41&&!found[aid])found[aid]={aid,gid,name:t.name,level:t.level,screen:location.pathname};
  }
@@ -1212,6 +1213,11 @@ function planQueue(input,targets=[],priority=false){
     for(const [id,n] of rule?.needs||[])need(id,n,rush);
    }
    for(const [id,n] of requested?.requires||[])if(id!==g)need(id,n,rush);
+   // Keep both stores ready before the first level-six field, including old queues.
+   if(g>=1&&g<=4&&l>=5){
+    need(10,2,rush);
+    need(11,2,rush);
+   }
    const cost=rule?.cost[l];
    if(cost){
     const w=capLevel(Math.max(...cost.slice(0,3))),c=capLevel(cost[3]);
@@ -1307,6 +1313,17 @@ function scanStep(tries=0){
  if(!task)return;
  if(s.run||task.v!==village()||Date.now()-task.at>60000){delete s.scanning;save();return}
  snapshot();analyze();
+ if(task.bulkTarget){
+  const returning=task.stage==='return';
+  if(!returning&&s.townAt>=task.at){
+   task.stage='return';task.at=Date.now();save();location.assign(task.screen);return;
+  }
+  if(returning&&s.fieldsAt>=task.at){
+   delete s.scanning;save();bulkGoal.value=String(task.bulkTarget);queueBulk(true);return;
+  }
+  if(tries<12)return setTimeout(()=>scanStep(tries+1),500);
+  delete s.scanning;save();return say('Không đọc được bản đồ. Hàng chờ được giữ nguyên. Hãy bấm Phân tích làng.');
+ }
  const field=task.stage==='fields';
  if((field?s.fieldsAt:s.townAt)>=task.at){
   if(field){task.stage='town';save();location.assign('/village');return}
@@ -1565,7 +1582,9 @@ bulkGoal.setAttribute('aria-label','Cấp toàn bộ tài nguyên');
 for(let n=1;n<=20;n++)add(bulkGoal,'option','Cấp '+n).value=n;
 const bulkButton=add(bulkRow,'button','Nâng toàn bộ tài nguyên');
 bulkButton.type='button';
-bulkButton.onclick=()=>{
+add(bulkRow,'div','Mỏ lên cấp 6 → Nhà kho và Kho lúa tối thiểu cấp 2. Các cấp sau tự tính theo sức chứa.');
+bulkButton.onclick=()=>queueBulk(false);
+function queueBulk(scanned){
  if(s.run)return say('Bấm Dừng trước khi thêm toàn bộ tài nguyên.');
  const screen=location.pathname,target=Number(bulkGoal.value);
  if(!['/resources','/dorf1.php','/village/resources'].includes(screen)||current())return say('Mở trang Tài nguyên và đóng cửa sổ chi tiết trước.');
@@ -1594,10 +1613,32 @@ bulkButton.onclick=()=>{
   }
   for(let l=next;l<target;l++)extra.push({popup:true,id:crypto.randomUUID(),v,screen,field,name,kind:'Mỏ',level:l,title:label+' Cấp '+l,chain:true});
  }
- if(!extra.length)return say('Cả 18 ô đã đạt hoặc đã có lịch đến cấp '+target+'.');
+ if(!extra.length&&!s.q.some(j=>j.kind==='Mỏ'))return say('Cả 18 ô đã đạt cấp '+target+'.');
  extra.sort((a,b)=>a.level-b.level||Number(a.field.split(':')[1])-Number(b.field.split(':')[1]));
- s.q.push(...extra);render();
- say('Đã thêm '+extra.length+' lượt cho '+new Set(extra.map(j=>j.field)).size+' ô đến cấp '+target+'. Bấm Chơi để bắt đầu.'+(target>10?' Cấp trên 10 cần làng thủ đô.':''));
+ const conflict=siteConflict();if(conflict)return say(conflict);
+ try{
+  // Recheck queued fields too, so an older batch can be repaired without duplicating it.
+  snapshot();
+  const input=[...s.q,...extra];
+  const {result,missing}=planQueue(input);
+  if(missing.length){
+   if(!scanned&&!s.scanning&&village()&&missing.some(item=>[10,11].some(g=>item.startsWith(names[g]+' cấp ')))){
+    s.scanning={v,stage:'town',at:Date.now(),bulkTarget:target,screen};save();
+    location.assign(screen==='/dorf1.php'?'/dorf2.php':screen==='/village/resources'?'/village/center':'/village');return;
+   }
+   const hint=s.townAt?'Chọn ô và dùng + Xây mới cho công trình còn thiếu.':'Bấm Phân tích làng để đọc cấp kho.';
+   const required=new Map();
+   for(const item of missing){
+    const [name,level]=item.split(' cấp ');
+    required.set(name,Math.max(required.get(name)||0,Number(level)));
+   }
+   return say('Chưa đổi hàng chờ. Cần '+[...required].map(([name,n])=>name+' cấp '+n).join(', ')+'. '+hint+' Sau đó thử lại.');
+  }
+  const count=g=>result.filter(j=>gidOf(j)===g).length;
+  const summary='Trong lịch: Nhà kho '+count(10)+' lượt · Kho lúa '+count(11)+' lượt';
+  s.q=result;render();
+  say('Thêm '+extra.length+' lượt mỏ đến cấp '+target+' · '+summary+'. Kiểm tra rồi bấm Chơi.'+(target>10?' Cấp trên 10 cần làng thủ đô.':''));
+ }catch(e){say('Chưa lập được lịch: '+e.message)}
 };
 
 function updateCount(){
@@ -2697,6 +2738,41 @@ tripStatus=add(section,'small');statusLine.after(tripStatus);tripStatus.style.di
 const mapPanel=[...section.children].find(e=>e.tagName==='DETAILS'&&e.textContent.startsWith('Tìm đất'));
 const settings=fold('Cài đặt và chẩn đoán',[runHelp,extra,debugBox]);
 section.append(upgradePanel,strategy,tasks,tripPanel,mapPanel,syncPanel,settings);
+function raidAdvice(line){
+ const parts=line.trim().split(/\s+/);
+ const [target,...data]=parts;
+ const [distance,sent,loot,lost]=data.map(Number);
+ if(parts.length!==5||!data.every(x=>Number.isFinite(+x))||distance<=0||
+    ![sent,loot,lost].every(Number.isSafeInteger)||sent<1||loot<0||lost<0||lost>sent||loot>60*sent)
+  throw Error('Kiểm tra dữ liệu và sức mang của đội Chùy.');
+ const minutes=Math.ceil(distance*120/7);
+ const fill=loot/(60*sent);
+ const next=lost||!loot?0:fill>=0.9?Math.ceil(sent*1.25):fill<0.5?Math.min(sent,Math.max(2,Math.ceil(loot/48))):sent;
+ const rate=loot*7/(2*distance*sent);
+ return {target,minutes,next,rate,action:lost?'Dừng · trinh sát lại':!loot?'Bỏ qua vòng tới':next+' Chùy'};
+}
+if(location.hostname==='ts9.x1.asia.travian.com'){
+ const panel=add(section,'details');
+ strategy.after(panel);
+ add(panel,'summary','Raid Teuton · TS9 x1');
+ add(panel,'p','Chỉ xét làng đã trinh sát, ngoài bảo hộ. Tránh đồng minh, quân thủ và bẫy. Chọn Cướp bóc. Không tự gửi quân.');
+ add(panel,'div','Mỗi dòng một báo cáo mới nhất của đội chỉ có Chùy. Nhập tên viết liền, khoảng cách (ô), quân gửi, tổng tài nguyên lấy được, quân mất.');
+ const reports=add(panel,'textarea');
+ reports.rows=4;reports.style.width='95%';reports.placeholder='A 3 4 240 0\nB 4.5 6 180 0';
+ reports.setAttribute('aria-label','Báo cáo raid Teuton');
+ const result=add(panel,'div');result.style.whiteSpace='pre-line';
+ add(panel,'small','7 ô/giờ, 60 tài nguyên/Chùy, chưa tính thưởng. Ưu tiên tài nguyên mỗi Chùy mỗi giờ. Đầy ≥90% tăng 25%, dưới 50% giảm quân. Gặp tổn thất thì dừng.');
+ reports.oninput=()=>{
+  const rows=[],errors=[];
+  reports.value.split('\n').forEach((line,i)=>{
+   if(!line.trim())return;
+   try{rows.push(raidAdvice(line))}catch(e){errors.push('Dòng '+(i+1)+' · '+e.message)}
+  });
+  rows.sort((a,b)=>Number(!a.next)-Number(!b.next)||b.rate-a.rate);
+  result.textContent=[...errors,...rows.map(r=>r.target+' · '+r.action+' · khứ hồi '+r.minutes+' phút'+(r.next?' · '+Math.round(r.rate)+' TN/Chùy/giờ':'')),
+   ...(rows.length?['Tổng nếu gửi cùng lúc: '+rows.reduce((n,r)=>n+r.next,0)+' Chùy']:[])].join('\n');
+ };
+}
 for(const d of section.querySelectorAll(':scope > details')){
  const pref=key+'.open.'+d.firstElementChild.textContent;
  d.open=localStorage.getItem(pref)==='1'||(d===upgradePanel&&localStorage.getItem(pref)===null);
