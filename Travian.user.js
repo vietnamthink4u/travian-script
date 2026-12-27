@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.29
+// @version      1.1.30
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts8.x1.international.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
@@ -264,7 +264,7 @@ boot();
 function launch(account,home,wasLogin){
 const key=queueKey(account,home);
 const valid=()=>localStorage.getItem(pinKey)===account&&uid()===account&&did()===home&&!loginPage();
-const queueFile=server+'-U'+account+'-V'+home+'.json';
+
 
 let s={q:[]},warning='';
 try{
@@ -459,7 +459,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.29');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.30');
 const collapse=add(section,'button','−');
 collapse.type='button';collapse.title='Thu gọn hoặc mở bảng';collapse.style.float='right';
 add(ui,'style','section.compact > :not(b):not(button.foldControl){display:none!important}section.compact{width:190px}');
@@ -469,21 +469,31 @@ const statusLine=add(section,'div');
 const identityLine=add(section,'small');
 const playerTitle=account.startsWith('n')?userLabel():'#'+account;
 const villagePanel='#sidebarBoxVillagelist,.villageList,#sidebarBoxActiveVillage,#sidebarBoxVillage,.villageInfo,.playerVillage,#villageNameField';
-function displayVillage(){
- if(!valid()){
-  identityLine.textContent='Tài khoản '+playerTitle+' · Chưa xác nhận làng';
-  return;
- }
+function villageLabel(){
  const link=[...document.querySelectorAll(ownLinks)].find(a=>linkId(a)===home);
  const row=link?.closest('.listEntry,.villageEntry,li,.village')||link||
   document.querySelector(':is(#sidebarBoxVillagelist,.villageList) :is(.listEntry,.villageEntry,.village):is(.active,[aria-current=true])')||
   labelNode(':is(#sidebarBoxVillagelist,.villageList) .listEntry');
  const cleanRow=e=>labelText(e).replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'');
  const coords=/\(?\s*([−-]?\d{1,3})\s*\|\s*([−-]?\d{1,3})\s*\)?\s*$/;
- const raw=cleanRow(row),xy=raw.match(coords);
+ const raw=cleanRow(row),xy=raw.match(coords)||home.match(/^xy(-?\d+)_(-?\d+)$/);
  const header=document.querySelector('#villageNameField,:is(#sidebarBoxActiveVillage,#sidebarBoxVillage,.villageInfo,.playerVillage) .villageName');
- const name=labelText(header?.querySelector('.name,.villageName'))||labelText(header)||
+ const name=labelText(header?.querySelector('.name,.villageName'))||header?.value||labelText(header)||
   cleanRow(row?.querySelector('.name,.villageName,.villageTitle')||row).replace(coords,'').trim();
+ return {name:name.replace(coords,'').trim(),xy:xy||name.match(coords)};
+}
+function queueFileName(){
+ const {name,xy}=villageLabel();
+ const safe=Array.from(name.normalize('NFC').replace(/[<>:"/\\|?*\x00-\x1f\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g,'-').replace(/\s+/g,' ').trim()).slice(0,44).join('').replace(/[. ]+$/,'');
+ const position=xy?' ('+xy[1]+', '+xy[2]+')':'';
+ return server+' - '+(safe||'Làng')+(position?position.replace(/−/g,'-'):' - V'+home)+'.json';
+}
+function displayVillage(){
+ if(!valid()){
+  identityLine.textContent='Tài khoản '+playerTitle+' · Chưa xác nhận làng';
+  return;
+ }
+ const {name,xy}=villageLabel();
  const suffix=xy?' ('+xy[1]+'|'+xy[2]+')':name?' · #'+home:'';
  identityLine.textContent='Tài khoản '+playerTitle+' · Làng '+(name||'#'+home)+suffix;
  identityLine.title='ID làng '+home;
@@ -2610,7 +2620,7 @@ const fileInput=add(syncPanel,'input');fileInput.type='file';fileInput.accept='.
 const picker={id:('travian'+server+'u'+account).slice(0,32),types:[{description:'Travian JSON',accept:{'application/json':['.json']}}]};
 function queueDownload(data){
  const a=add(syncPanel,'a','Tải JSON');
- a.download=queueFile;
+ a.download=queueFileName();
  a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
  a.hidden=true;
  a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
@@ -2623,6 +2633,7 @@ function exportQueue(download){
   try{
    const win=document.defaultView;
    if(download||!win?.showSaveFilePicker)return queueDownload(data);
+   const queueFile=queueFileName();
    const h=await win.showSaveFilePicker.call(win,{...picker,suggestedName:queueFile});
    if(!valid()||h.name!==queueFile)throw Error('Dùng đúng tên '+queueFile+' để tránh ghi nhầm.');
    const existing=await h.getFile();
@@ -2643,7 +2654,7 @@ add(syncPanel,'button','Lưu vào OneDrive').onclick=exportQueue(false);
 function chooseQueue(){
  resetImport();
  if(s.run||s.transfer)return syncError(Error('Dừng tool trước khi nhận.'));
- syncMsg.textContent='Chọn '+queueFile+' trong thư mục OneDrive.';
+ syncMsg.textContent='Chọn '+queueFileName()+' trong thư mục OneDrive.';
  fileInput.value='';fileInput.click();
 }
 add(syncPanel,'button','Nhận từ OneDrive').onclick=chooseQueue;
