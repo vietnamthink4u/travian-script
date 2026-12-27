@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.32
+// @version      1.1.33
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts8.x1.international.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
@@ -459,7 +459,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.32');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.33');
 const collapse=add(section,'button','−');
 collapse.type='button';collapse.title='Thu gọn hoặc mở bảng';collapse.style.float='right';
 add(ui,'style','section.compact > :not(b):not(button.foldControl){display:none!important}section.compact{width:190px}');
@@ -2897,6 +2897,20 @@ function overviewTrigger(){
   !e.closest(rewardDialogs+',.shop,.premium,.gold,form,.chat,.message,.report,[data-price],[data-cost],a[href]:not([href^="#"])')&&
   overviewLabel(e)&&rewardVisible(e));
 }
+function questAlert(tile){
+ const scopes=[...document.querySelectorAll('#questmaster,#questmasterButton,.questMaster,.questmaster,.questmasterButton,#sidebarBoxQuestmaster,[class*="questGiver" i]')];
+ for(let n=tile,i=0;n&&i<4&&!n.matches('body,main,aside,#sidebarAfterContent');n=n.parentElement,i++)scopes.push(n);
+ for(const scope of scopes){
+  const marks=[scope,...scope.querySelectorAll('button,span,i,img,div,a,[role=button]')].reverse();
+  for(const e of marks){
+   if(!rewardVisible(e)||e.closest(rewardDialogs+',form,.shop,.premium,.gold,.message,.report,.chat,[data-cost],[data-price],a[href]:not([href^="#"])'))continue;
+   const icon=[e.textContent,e.title,e.getAttribute('aria-label'),e.getAttribute('alt')].some(t=>t?.trim()==='!')||
+    /exclamation|questAlert|questNotification|speechBubble|questBubble/i.test(e.id+' '+e.className)||
+    ['::before','::after'].some(part=>getComputedStyle(e,part).content==='"!"');
+   if(icon&&typeof e.click==='function')return e;
+  }
+ }
+}
 function rewardArea(){
  const dialogs=[...document.querySelectorAll(rewardDialogs)].filter(rewardVisible);
  const front=dialogs.filter(d=>!dialogs.some(x=>d!==x&&d.contains(x)));
@@ -2938,12 +2952,18 @@ async function checkRewards(manual=false){
    if(!area&&!/^\/(resources|village|dorf[12]\.php)\/?$/.test(location.pathname))break;
    const choices=buttons(area||document);
    if(!area&&!visited.has('overview')){
-    const tile=overviewTrigger();
+    const overview=overviewTrigger(),mark=questAlert(overview),tile=mark||overview;
     if(tile){
      visited.add('overview');visited.add(rewardText(tile));clicked.add(tile);
-     rewardInfo.textContent='Đang mở Tổng quát nhiệm vụ…';
+     rewardInfo.textContent=mark?'Đang bấm dấu ! của nhiệm vụ…':'Đang mở Tổng quát nhiệm vụ…';
      opened=true;tile.click();
      for(let i=0;i<20&&eligible()&&!rewardArea();i++)await wait(250);
+     if(!eligible())return;
+     if(!rewardArea()&&mark&&overview&&mark!==overview&&rewardVisible(overview)){
+      overview.click();
+      for(let i=0;i<20&&eligible()&&!rewardArea();i++)await wait(250);
+      if(!eligible())return;
+     }
      if(!rewardArea()){
       rewardInfo.textContent='Đã bấm Tổng quát nhiệm vụ nhưng chưa thấy bảng. Mở bảng bằng tay rồi bấm Nhận ngay.';
       return;
