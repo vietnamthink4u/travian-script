@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.25
+// @version      1.1.26
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts8.x1.international.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
@@ -459,7 +459,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.25');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.26');
 const collapse=add(section,'button','−');
 collapse.type='button';collapse.title='Thu gọn hoặc mở bảng';collapse.style.float='right';
 add(ui,'style','section.compact > :not(b):not(button.foldControl){display:none!important}section.compact{width:190px}');
@@ -1265,7 +1265,19 @@ const strategy=add(section,'details');
 add(strategy,'summary','Chiến thuật phát triển');
 const mode=add(strategy,'select');mode.setAttribute('aria-label','Mục tiêu');
 for(const [id,text] of [['2','Lên làng 2'],['3','Lên làng 3'],['support','Làng 1 hỗ trợ làng 2'],['raid','Raid Teuton']])add(mode,'option',text).value=id;
+const gaulPlans={
+ gaulRaid:{label:'Raid Gaul',hint:'Học viện 5 · Chuồng ngựa 10 · Theutates Thunder',
+  start:[[15,3],[16,1],[19,3],[15,5],[22,1]],
+  middle:[[10,4],[11,3],[13,3],[22,5],[20,3]],
+  finish:[[10,6],[11,5],[20,10]]},
+ gaulDef:{label:'Phòng thủ Gaul',hint:'Hầm ngầm 10 · Tường rào 10 · Hố bẫy 5 · Trại lính 10',
+  start:[[23,3],[16,1],[36,1],[33,2],[15,3],[19,1]],
+  middle:[[10,3],[11,3],[19,3],[23,10],[36,5],[33,5]],
+  finish:[[11,5],[10,5],[19,5],[33,10],[19,10]]}
+};
+if(server==='TS2')for(const [id,plan] of Object.entries(gaulPlans))add(mode,'option',plan.label).value=id;
 mode.value=s.strategy||'2';
+if(!mode.value)mode.value='2';
 mode.onchange=()=>{s.strategy=mode.value;save();analyze()};
 const tribe=add(strategy,'select');tribe.setAttribute('aria-label','Bộ tộc');
 for(const [i,t] of ['Bộ tộc…','Romans','Teutons','Gauls'].entries())add(tribe,'option',t).value=i;
@@ -1290,10 +1302,12 @@ function analyze(){
  const list=Object.values(s.map||{});
  const fields=list.filter(t=>t.gid<=4);
  const raid=mode.value==='raid';
- festival.hidden=festivalBreak.hidden=raid;
- make.disabled=raid&&tribe.value!=='2';
+ const gaul=gaulPlans[mode.value];
+ festival.hidden=festivalBreak.hidden=raid||!!gaul;
+ make.disabled=gaul?tribe.value!=='3':raid&&tribe.value!=='2';
  summary.textContent='Làng '+(village()||'chưa rõ')+' · '+fields.length+'/18 mỏ'+(fields.length?' · cấp '+Math.min(...fields.map(t=>t.level))+'–'+Math.max(...fields.map(t=>t.level)):'');
- if(make.disabled)summary.textContent+='\nChọn Teutons nếu đây là làng Teuton.';
+ if(gaul)summary.textContent+='\n'+(make.disabled?'Chọn Gauls nếu đây là làng Gaul.':gaul.hint);
+ else if(make.disabled)summary.textContent+='\nChọn Teutons nếu đây là làng Teuton.';
  else if(raid)summary.textContent+='\nBinh trường 1 · Trại lính 10 · Học viện 1';
 }
 function captureTrainingCost(){
@@ -1348,7 +1362,15 @@ make.onclick=()=>{
  function mines(max){
   for(let n=1;n<=max;n++)for(const t of fields.filter(t=>t.level<n).sort((a,b)=>Number(b.gid===4)-Number(a.gid===4)||a.aid-b.aid))targets.push([t.gid,n,t.aid]);
  }
- if(mode.value==='raid'){
+ const gaul=gaulPlans[mode.value];
+ if(gaul){
+  if(server!=='TS2'||tribe.value!=='3'||s.tribe!==3)return say('Chỉ áp dụng cho làng Gaul trên TS2.');
+  targets.push(...gaul.start);
+  mines(2);
+  targets.push(...gaul.middle);
+  mines(3);
+  targets.push(...gaul.finish);
+ }else if(mode.value==='raid'){
   if(tribe.value!=='2'||s.tribe!==2)return say('Raid Teuton chỉ dành cho làng Teuton.');
   // Open Clubs first, then unlock Scout research before expanding training capacity.
   targets.push([15,3],[16,1],[19,1]);
@@ -1368,7 +1390,7 @@ make.onclick=()=>{
   if(mode.value==='2')mines(3);
   targets.push([25,10],[10,capLevel(Math.max(...cost.slice(0,3)))],[11,capLevel(cost[3])]);
  }
- if(mode.value!=='raid'&&partyOpt.checked)targets.push([24,1]);
+ if(!gaul&&mode.value!=='raid'&&partyOpt.checked)targets.push([24,1]);
  try{
   const {result,missing}=planQueue(s.q,targets,true);
   if(missing.length)return say('Cần chọn ô qua + Xây mới · '+missing.join(', ')+'. Sau đó tạo lại lịch.');
