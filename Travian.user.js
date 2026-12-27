@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.30
+// @version      1.1.31
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts8.x1.international.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
@@ -459,7 +459,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.30');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.31');
 const collapse=add(section,'button','−');
 collapse.type='button';collapse.title='Thu gọn hoặc mở bảng';collapse.style.float='right';
 add(ui,'style','section.compact > :not(b):not(button.foldControl){display:none!important}section.compact{width:190px}');
@@ -1834,7 +1834,7 @@ for(const [label,fast] of [['Chơi',false],['Chơi ngay',true]]){
  });
  el('section').lastElementChild.dataset.run='1';
 }
-button('Dừng',()=>{delete s.startAfterTrip;armed?.cancel();stop('Đã dừng. Lệnh đã gửi vẫn có hiệu lực.')});
+button('Dừng',()=>{stopRewards();delete s.startAfterTrip;armed?.cancel();stop('Đã dừng. Lệnh đã gửi vẫn có hiệu lực.')});
 
 function cancelStep(){
  clearTimeout(timer);pendingStep=null;
@@ -2857,7 +2857,115 @@ const tripPanel=fold('Thám hiểm',[actionByText('Thám hiểm ngay'),actionByT
 tripStatus=add(section,'small');statusLine.after(tripStatus);tripStatus.style.display='block';
 const mapPanel=[...section.children].find(e=>e.tagName==='DETAILS'&&e.textContent.startsWith('Tìm đất'));
 const settings=fold('Cài đặt và chẩn đoán',[runHelp,extra,debugBox]);
-section.append(upgradePanel,strategy,tasks,tripPanel,mapPanel,syncPanel,settings);
+const rewardPanel=fold('Thưởng nhiệm vụ',[]);
+const rewardKey=key+'.autoRewards';
+const rewardLabel=add(rewardPanel,'label'),rewardAuto=add(rewardLabel,'input');
+rewardAuto.type='checkbox';
+rewardAuto.checked=sessionStorage.getItem(rewardKey)==='1';
+rewardLabel.append(' Tự nhận nhiệm vụ thường và ngày');
+add(rewardPanel,'br');
+const rewardNow=add(rewardPanel,'button','Nhận ngay'),rewardStop=add(rewardPanel,'button','Dừng nhận');
+const rewardInfo=add(rewardPanel,'div',rewardAuto.checked?'Đang chờ kiểm tra.':'Tự nhận đang tắt.');
+add(rewardPanel,'small','Kiểm tra mỗi 10 phút khi rảnh. Chỉ nhận thưởng miễn phí có nút rõ ràng.');
+let checkingRewards=false,rewardEpoch=0;
+function stopRewards(){
+ rewardAuto.checked=false;sessionStorage.removeItem(rewardKey);rewardEpoch++;
+ rewardInfo.textContent='Đã dừng nhận thưởng.';
+}
+rewardStop.onclick=stopRewards;
+rewardAuto.onchange=()=>{
+ if(!rewardAuto.checked)return stopRewards();
+ sessionStorage.setItem(rewardKey,'1');checkRewards(true);
+};
+rewardNow.onclick=()=>checkRewards(true);
+const rewardRoots='#questDialog,#questWindow,#questOverview,#dailyQuests,#dailyRewards,.questDialog,.questWindow,.questOverview,.questList,.dailyQuests,.dailyRewards,.taskOverview,.taskList,[data-quest-id],[data-task-id]';
+const rewardDialogs='dialog[open],[role=dialog],.dialog,.dialogWrapper,.modal';
+function rewardVisible(e){
+ return e.getClientRects().length&&getComputedStyle(e).visibility==='visible'&&!e.closest('[hidden],[aria-hidden=true],.disabled,[aria-disabled=true],:disabled,[inert]');
+}
+function rewardText(e){
+ return clean(e.innerText||e.getAttribute('aria-label')||e.title||e.value||'').replace(/[!.]+$/,'').trim();
+}
+function rewardArea(){
+ const dialogs=[...document.querySelectorAll(rewardDialogs)].filter(rewardVisible);
+ const front=dialogs.filter(d=>!dialogs.some(x=>d!==x&&d.contains(x)));
+ if(front.length>1)return false;
+ const d=front[0];
+ if(!d)return [...document.querySelectorAll(rewardRoots)].find(rewardVisible)||null;
+ const title=d.querySelector('h1,h2,h3,.title,.dialogTitle,[role=heading]');
+ return d.matches(rewardRoots)||d.querySelector(rewardRoots)||title&&/^(tong quat nhiem vu|nhiem vu|phan thuong nhiem vu|daily quests?|quests?|task overview|tasks?|daily rewards?)\b/.test(rewardText(title))?d:false;
+}
+function rewardReady(){
+ return valid()&&!wasLogin&&!document.hidden&&!opening&&!armed&&!s.scanning&&!s.transfer&&!s.resume&&!s.explore&&!s.tripPending&&
+  (!s.tripAuto||s.tripAt>Date.now()+60000)&&(!s.run||s.buildWake>Date.now()+60000);
+}
+async function checkRewards(manual=false){
+ if(checkingRewards||(!manual&&!rewardAuto.checked))return;
+ const stamp=rewardKey+'.last';
+ if(!manual&&Date.now()-Number(sessionStorage.getItem(stamp)||0)<600000)return;
+ if(!rewardReady()||rewardArea()===false){
+  rewardInfo.textContent='Chờ đúng làng, lịch rảnh và đóng cửa sổ khác.';return;
+ }
+ checkingRewards=true;rewardNow.disabled=true;
+ const epoch=rewardEpoch,wait=ms=>new Promise(r=>setTimeout(r,ms));
+ const eligible=()=>epoch===rewardEpoch&&rewardReady();
+ const buttons=root=>[...root.querySelectorAll('button,[role=button],a,[role=tab],input[type=button],input[type=submit],#questmasterButton,.questmasterButton,#questmaster,.questMaster,.questButton,.dailyQuestButton,.claimReward,.collectReward,.rewardButton,.button,[data-action="claimReward"]')].filter(e=>
+  rewardVisible(e)&&!e.closest('a[href]:not([href^="#"]),.premium,.gold,.shop,[data-price],[data-cost]')&&
+  !e.querySelector('.gold,.goldIcon,.price,[data-price],[data-cost]')&&!/\b(gold|vang|buy|mua|premium|purchase)\b/.test(clean([e.title,e.getAttribute('aria-label'),e.className].join(' '))));
+ const scanRewards=async lock=>{
+  if(!lock||!eligible())return;
+  let opened=false,count=0,found=false;
+  const visited=new Set(),clicked=new WeakSet();
+  rewardInfo.textContent='Đang kiểm tra nhiệm vụ…';
+  for(let step=0;step<30&&eligible();step++){
+   const area=rewardArea();
+   if(area===false)break;
+   if(!area&&!/^\/(resources|village|dorf[12]\.php)\/?$/.test(location.pathname))break;
+   const choices=buttons(area||document);
+   if(area){
+    found=true;
+    const claim=choices.find(e=>/^(nhan|nhan thuong|nhan phan thuong|nhan tat ca|nhan tat ca phan thuong|thu thap|thu thap phan thuong|claim|collect|claim all|collect all|(?:claim|collect)(?: all)? rewards?)$/.test(rewardText(e))&&
+     !e.closest('.claimed,.locked,[data-claimed=true]')&&!/\b(confirm|spend|cost|price|xac nhan)\b/.test(clean(e.title+' '+e.className)));
+    if(claim){
+     if(clicked.has(claim)||count>=20)break;
+     const rewardTextSnapshot=rewardText(claim);clicked.add(claim);claim.click();count++;await wait(1400);
+     if(rewardVisible(claim)&&claim.isConnected&&buttons(area).includes(claim)&&rewardText(claim)===rewardTextSnapshot)break;
+     continue;
+    }
+   }
+   const next=choices.find(e=>{
+    if(e.matches('[aria-selected=true],.active')||clicked.has(e))return false;
+    const name=rewardText(e).replace(/\s*\(\d+\)$/,"");
+    return !visited.has(name)&&(/^(nhiem vu (hang )?ngay|nhiem vu lang|nhiem vu chung|nhiem vu the gioi|daily (quests?|tasks?|rewards?)|village tasks|world tasks)$/.test(name)||
+     !area&&(/^(tong quat nhiem vu|nhiem vu|quest overview|task overview|quests|tasks)$/.test(name)||e.matches('#questmasterButton,.questmasterButton')));
+   });
+   if(!next&&opened&&area&&found){
+    const close=buttons(area).find(e=>e.matches('.close,.dialogClose,[data-action=close]')||/^(dong|close)$/.test(rewardText(e)));
+    if(close){close.click();opened=false;await wait(700);if(!rewardArea())continue}
+   }
+   if(!next)break;
+   visited.add(rewardText(next).replace(/\s*\(\d+\)$/,""));clicked.add(next);
+   if(!area)opened=true;
+   next.click();await wait(1600);
+  }
+  if(!eligible())return;
+  const end=rewardArea();
+  if(opened&&end){
+   const close=buttons(end).find(e=>e.matches('.close,.dialogClose,[data-action=close]')||/^(dong|close)$/.test(rewardText(e)));
+   close?.click();
+  }
+  sessionStorage.setItem(stamp,String(Date.now()));
+  rewardInfo.textContent=count?'Đã bấm nhận '+count+' lần. Kiểm tra phần thưởng trong game.':found?'Chưa thấy nút nhận thưởng khả dụng.':'Mở Tổng quát nhiệm vụ hoặc Nhiệm vụ ngày rồi bấm Nhận ngay.';
+ };
+ try{
+  if(navigator.locks)await navigator.locks.request('travian.rewards.'+account,{ifAvailable:true},lock=>lock?scanRewards(lock):void(rewardInfo.textContent='Tab khác đang kiểm tra.'));
+  else await scanRewards(true);
+ }catch(e){rewardInfo.textContent='Không kiểm tra được thưởng. '+e.message}
+ finally{checkingRewards=false;rewardNow.disabled=false}
+}
+setInterval(()=>checkRewards(),15000);
+setTimeout(()=>checkRewards(),3500);
+section.append(upgradePanel,strategy,tasks,tripPanel,rewardPanel,mapPanel,syncPanel,settings);
 function raidAdvice(line){
  const parts=line.trim().split(/\s+/);
  const [target,...data]=parts;
