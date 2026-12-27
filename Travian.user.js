@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.33
+// @version      1.1.34
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts8.x1.international.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
@@ -459,7 +459,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.33');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.34');
 const collapse=add(section,'button','−');
 collapse.type='button';collapse.title='Thu gọn hoặc mở bảng';collapse.style.float='right';
 add(ui,'style','section.compact > :not(b):not(button.foldControl){display:none!important}section.compact{width:190px}');
@@ -2911,11 +2911,25 @@ function questAlert(tile){
   }
  }
 }
+// Some task windows use plain text divs for the heading, tabs and buttons.
+function villageTasksBox(root){
+ const title=[...root.querySelectorAll('h1,h2,h3,h4,div,span,strong,[role=heading]')].find(e=>
+  e.textContent.length<50&&clean(e.textContent)==='nhiem vu cua ban'&&rewardVisible(e));
+ if(!title)return null;
+ for(let box=title.parentElement;box&&box!==document.body;box=box.parentElement){
+  const text=clean(box.textContent);
+  if(text.includes('nhiem vu chung')&&text.includes('nhiem vu doi voi'))return root===document?box:root;
+  if(box===root)break;
+ }
+ return null;
+}
 function rewardArea(){
  const dialogs=[...document.querySelectorAll(rewardDialogs)].filter(rewardVisible);
  const front=dialogs.filter(d=>!dialogs.some(x=>d!==x&&d.contains(x)));
  if(front.length>1)return false;
  const d=front[0];
+ const tasksBox=villageTasksBox(d||document);
+ if(tasksBox)return tasksBox;
  if(!d)return [...document.querySelectorAll(rewardRoots)].find(e=>rewardVisible(e)&&
   !overviewLabel(e)&&!e.matches('button,a,[role=button]')&&
   (!e.matches('#questOverview,.questOverview,.taskOverview')||!e.closest('#sidebarAfterContent,.sidebarBox,aside')||e.querySelector('.claimReward,.collectReward,[data-action="claimReward"]'))&&
@@ -2951,6 +2965,19 @@ async function checkRewards(manual=false){
    if(area===false)break;
    if(!area&&!/^\/(resources|village|dorf[12]\.php)\/?$/.test(location.pathname))break;
    const choices=buttons(area||document);
+   if(area&&clean(area.textContent).includes('nhiem vu cua ban')){
+    const labels=[...area.querySelectorAll('span,div,strong,b,td,label')].filter(e=>!e.firstElementChild||clean(e.firstElementChild.textContent)!==clean(e.textContent));
+    for(const e of labels){
+     if(e.textContent.length>80||!rewardVisible(e))continue;
+     const name=rewardText(e);
+     if(!/^(thu thap|nhiem vu chung|nhiem vu doi voi .+)$/.test(name))continue;
+     if(e.closest('a[href]:not([href^="#"]),.premium,.gold,.shop,.price,[data-price],[data-cost],.disabled,.locked,.claimed,[data-claimed=true],button,[role=button],.button')||
+        e.querySelector('.gold,.price,.goldIcon,[data-price],[data-cost]')||
+        /gold|premium|price|cost|mua|vang/.test(clean(e.className+' '+e.title))||
+        choices.some(b=>e.contains(b)||b.contains(e)))continue;
+     choices.push(e);
+    }
+   }
    if(!area&&!visited.has('overview')){
     const overview=overviewTrigger(),mark=questAlert(overview),tile=mark||overview;
     if(tile){
@@ -2978,15 +3005,25 @@ async function checkRewards(manual=false){
     if(claim){
      if(clicked.has(claim)||count>=20)break;
      idle=0;
-     const rewardTextSnapshot=rewardText(claim);clicked.add(claim);claim.click();count++;await wait(1400);
-     if(rewardVisible(claim)&&claim.isConnected&&buttons(area).includes(claim)&&rewardText(claim)===rewardTextSnapshot)break;
+     const rewardTextSnapshot=rewardText(claim);
+     const pendingLabels=choices.filter(e=>rewardText(e)===rewardTextSnapshot);
+     const unchanged=()=>rewardVisible(claim)&&rewardText(claim)===rewardTextSnapshot&&
+      pendingLabels.every(e=>rewardVisible(e)&&rewardText(e)===rewardTextSnapshot);
+     rewardInfo.textContent='Đang bấm Thu thập · lượt '+(count+1);
+     clicked.add(claim);claim.click();count++;
+     for(let i=0;i<16&&eligible()&&unchanged();i++)await wait(250);
+     await wait(450);
+     if(eligible()&&!unchanged())clicked.delete(claim);
+     if(eligible()&&unchanged()){
+      rewardInfo.textContent='Đã bấm nhưng nút vẫn hiện sau 4 giây. Hãy kiểm tra lại trong game.';return;
+     }
      continue;
     }
    }
    const next=choices.find(e=>{
     if(e.matches('[aria-selected=true],.active')||clicked.has(e))return false;
     const name=rewardText(e).replace(/\s*\(\d+\)$/,"");
-    return !visited.has(name)&&(/^(nhiem vu (hang )?ngay|nhiem vu lang|nhiem vu chung|nhiem vu the gioi|daily (quests?|tasks?|rewards?)|village tasks|world tasks)$/.test(name)||
+    return !visited.has(name)&&(/^(nhiem vu (hang )?ngay|nhiem vu lang|nhiem vu doi voi .+|nhiem vu chung|nhiem vu the gioi|daily (quests?|tasks?|rewards?)|village tasks|world tasks)$/.test(name)||
      !area&&!visited.has('overview')&&(/^(tong quat nhiem vu|nhiem vu|quest overview|task overview|quests|tasks)$/.test(name)||e.matches('#questmasterButton,.questmasterButton')));
    });
    if(!next&&area&&!count&&idle++<6){await wait(400);continue}
