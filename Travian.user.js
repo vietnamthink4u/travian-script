@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.18
+// @version      1.1.19
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts8.x1.international.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
@@ -291,7 +291,7 @@ try{
 var tripStatus,refreshEta;
 function save(){
  s.account=account;s.owner=home;
- if(typeof statusLine!=='undefined')statusLine.textContent=s.run?((s.fast?'● Chạy ngay · ':'● Đang chạy · ')+s.q.length+' mục'):'○ Đã dừng · '+s.q.length+' mục';
+ if(typeof statusLine!=='undefined')statusLine.textContent=s.run?((s.fast?'● Chơi ngay · ':'● Đang chạy · ')+s.q.length+' mục'):'○ Đã dừng · '+s.q.length+' mục';
  if(refreshEta)try{refreshEta()}catch{eta.textContent="Chưa tính được thời gian."}
  if(tripStatus)tripStatus.textContent=s.explore?'● Đang kiểm tra thám hiểm':s.tripPending?'● Thám hiểm đang chờ thao tác xây hoàn tất':s.tripAuto?'● Tự thám hiểm · '+(s.tripAt?new Date(s.tripAt).toLocaleTimeString('vi-VN'):'Sắp quét'):'○ Thám hiểm đã tắt';
  try{sessionStorage.setItem(key,JSON.stringify(s))}
@@ -459,7 +459,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.18');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.19');
 const collapse=add(section,'button','−');
 collapse.type='button';collapse.title='Thu gọn hoặc mở bảng';collapse.style.float='right';
 add(ui,'style','section.compact > :not(b):not(button.foldControl){display:none!important}section.compact{width:190px}');
@@ -492,13 +492,13 @@ displayVillage();
 const villageObserver=new MutationObserver(displayVillage);
 for(const node of document.querySelectorAll(villagePanel))villageObserver.observe(node,{childList:true,characterData:true,subtree:true,attributes:true,attributeFilter:['class','aria-current','data-did','data-village-id']});
 add(section,'ol');
-const runHelp=add(section,'div','Chạy: chờ 2–200 giây. Chạy ngay: bỏ chờ ngẫu nhiên.');
+const runHelp=add(section,'div','Cả hai nút đều bật tự thám hiểm mỗi 30–60 phút. Chơi chờ 2–200 giây trước khi mở ô. Chơi ngay bỏ qua thời gian chờ này.');
 const extra=add(section,'div');
 const exchangeLabel=add(extra,'label');
 const exchangeOpt=add(exchangeLabel,'input');
 exchangeOpt.type='checkbox';exchangeOpt.checked=!!s.exchange;
 exchangeLabel.append(' Mở Trao đổi tài nguyên nếu không thấy ô đỏ (tự xác nhận)');
-exchangeOpt.onchange=()=>{s.exchange=exchangeOpt.checked;stop('Đã lưu lựa chọn. Bấm Chạy để tiếp tục.')};
+exchangeOpt.onchange=()=>{s.exchange=exchangeOpt.checked;stop('Đã lưu lựa chọn. Bấm Chơi để tiếp tục.')};
 add(section,'p');
 showPanel();
 if(typeof GM_registerMenuCommand==='function')GM_registerMenuCommand('Hiện bảng '+server,showPanel);
@@ -806,7 +806,7 @@ function reopen(j){
   if(!link&&!j.switching&&['/resources','/village'].includes(j.screen)){j.switching=true;save();location.assign(j.screen);return}
   if(!link||!/^\/(dorf[12]\.php|village|village\/center|village\/resources|resources)$/.test(j.screen)||j.switching){
    delete j.switching;
-   return stop('Mở màn hình '+j.kind+' rồi bấm Chạy.');
+   return stop('Mở màn hình '+j.kind+' rồi bấm Chơi.');
   }
   j.switching=true;save();link.click();return later(tick,2000);
  }
@@ -952,7 +952,7 @@ function advance(){
    const close=one('.contentTitle a.contentTitleButton.close, .contentTitle a.contentTitleButton[href="/village"]');
    if(close&&active(close)){delete s.afterBuild;save();close.click();return later(advance,2000)}
   }
-  return stop('Đóng cửa sổ vừa nâng rồi bấm Chạy để tiếp tục.');
+  return stop('Đóng cửa sổ vừa nâng rồi bấm Chơi để tiếp tục.');
  }
  delete s.afterBuild;save();
  tick();
@@ -1252,7 +1252,7 @@ function arrange(){
   if(missing.length)return say('Đã giữ yêu cầu. Chọn ô rồi dùng + Xây mới cho '+missing.join(', ')+'. Với mỏ, mở trang Tài nguyên để đọc cấp.');
   const diff=result.length-s.q.length;
   s.q=result;render();
-  if(diff)say('Đã chèn điều kiện ngay trước mục cần xây · '+s.q.length+' lượt. Kiểm tra rồi bấm Chạy.');
+  if(diff)say('Đã chèn điều kiện ngay trước mục cần xây · '+s.q.length+' lượt. Kiểm tra rồi bấm Chơi.');
  }catch(e){say(e.message)}
 }
 const strategy=add(section,'details');
@@ -1347,7 +1347,7 @@ make.onclick=()=>{
   if(!count)return say('Đã đạt mục tiêu xây dựng.');
   if(!confirm(mode.selectedOptions[0].textContent+' · '+village()+'\nƯu tiên '+count+' lượt, giữ '+(result.length-count)+' mục khác sau đó.\n'+result.slice(0,8).map(j=>j.title+' → '+(j.level+1)).join('\n')))return;
   if(mode.value==='2')s.originVillage=village();
-  s.q=result;render();say('Đã lập lịch. Bấm Chạy để bắt đầu.');
+  s.q=result;render();say('Đã lập lịch. Bấm Chơi để bắt đầu.');
  }catch(e){say(e.message)}
 };
 const tasks=add(section,'details');add(tasks,'summary','Định cư, tiếp tế và lễ hội');
@@ -1542,9 +1542,9 @@ function enqueue(city){
  if(j.kind==='Công trình'){render();say('Đã thêm '+j.title);return arrange()}
  const priority=prioritizeCrop();
  render();
- if(priority)return say('Đã xếp Ruộng Lúa trước công trình thiếu lương thực. Đóng chi tiết rồi bấm Chạy.');
+ if(priority)return say('Đã xếp Ruộng Lúa trước công trình thiếu lương thực. Đóng chi tiết rồi bấm Chơi.');
  if(j.cropBlocked)return say('Đã thêm '+j.title+'. Hãy thêm một Ruộng Lúa để xây trước. Bù từ túi không tăng lúa dư.');
- say(j.popup?'Đã thêm. Đóng cửa sổ để chọn tiếp. Đóng hết rồi bấm Chạy.':'Đã thêm một cấp.');
+ say(j.popup?'Đã thêm. Đóng cửa sổ để chọn tiếp. Đóng hết rồi bấm Chơi.':'Đã thêm một cấp.');
 }
 function readSlotLevel(e,field){
  const label=e.querySelector('.labelLayer');
@@ -1597,13 +1597,13 @@ bulkButton.onclick=()=>{
  if(!extra.length)return say('Cả 18 ô đã đạt hoặc đã có lịch đến cấp '+target+'.');
  extra.sort((a,b)=>a.level-b.level||Number(a.field.split(':')[1])-Number(b.field.split(':')[1]));
  s.q.push(...extra);render();
- say('Đã thêm '+extra.length+' lượt cho '+new Set(extra.map(j=>j.field)).size+' ô đến cấp '+target+'. Bấm Chạy để bắt đầu.'+(target>10?' Cấp trên 10 cần làng thủ đô.':''));
+ say('Đã thêm '+extra.length+' lượt cho '+new Set(extra.map(j=>j.field)).size+' ô đến cấp '+target+'. Bấm Chơi để bắt đầu.'+(target>10?' Cấp trên 10 cần làng thủ đô.':''));
 };
 
 function updateCount(){
 
  for(const run of ui.querySelectorAll('button[data-run]')){
-  run.disabled=!s.q.length;run.style.opacity=run.disabled?'0.5':'1';
+  run.disabled=wasLogin;run.style.opacity=run.disabled?'0.5':'1';
  }
 }
 function siteConflict(){
@@ -1690,7 +1690,7 @@ function startQueue(fast){
  }else{
   delete s.reason;delete s.arm;s.fast=fast;s.explore=false;opening=false;cancelStep();s.run=true;save();
  }
- report((fast?'Chạy ngay':'Bắt đầu')+' · '+s.q.length+' mục');
+ report((fast?'Chơi ngay':'Bắt đầu')+' · '+s.q.length+' mục');
  const first=s.q[0];
  if(first?.popup){
   const dest=first.screen|| (first.kind==='Mỏ'?'/resources':'/village');
@@ -1701,8 +1701,15 @@ function startQueue(fast){
  }
  return tick();
 }
-for(const [label,fast] of [['Chạy',false],['Chạy ngay',true]]){
- button(label,()=>startQueue(fast));
+for(const [label,fast] of [['Chơi',false],['Chơi ngay',true]]){
+ button(label,()=>{
+  if(!valid()||armed)return say('Kiểm tra làng và hủy lệnh đang chờ trước khi chơi.');
+  if(!s.tripAuto){
+   s.tripAuto=true;save();armTrip();
+  }
+  if(!s.q.length)return say('Đã bật tự thám hiểm. Hàng chờ xây đang trống.');
+  return startQueue(fast);
+ });
  el('section').lastElementChild.dataset.run='1';
 }
 button('Dừng',()=>{delete s.startAfterTrip;armed?.cancel();stop('Đã dừng. Lệnh đã gửi vẫn có hiệu lực.')});
@@ -1907,7 +1914,7 @@ function tick(){
  const c=current();
  if(j.popup){
   if(!c)return reopen(j);
-  if(c.id!==j.id||c.v!==j.v)return stop('Đóng cửa sổ hiện tại rồi bấm Chạy, hoặc Gắn đúng ô đầu.');
+  if(c.id!==j.id||c.v!==j.v)return stop('Đóng cửa sổ hiện tại rồi bấm Chơi, hoặc Gắn đúng ô đầu.');
  }else if(location.pathname!='/build.php'||new URLSearchParams(location.search).get('id')!==j.id){
   if(waitingToOpen(j))return;
   location.assign('/build.php?id='+j.id);return;
@@ -1940,7 +1947,7 @@ function tick(){
     say('Thiếu lúa dư. Đang mở bản đồ để nâng Ruộng Lúa trước.');
     location.assign(s.q[0].screen);return;
    }
-   return stop('Đã ưu tiên Ruộng Lúa. Đóng chi tiết rồi bấm Chạy.');
+   return stop('Đã ưu tiên Ruộng Lúa. Đóng chi tiết rồi bấm Chơi.');
   }
   return stop('Thiếu lúa dư. Giữ lại '+j.title+'. Thêm một Ruộng Lúa rồi chạy lại.');
  }
@@ -2260,10 +2267,6 @@ button('Thám hiểm ngay',()=>{
  if(s.explore)return say('Đang kiểm tra thám hiểm.');
  s.tripPending=true;save();armTrip();
 });
-button('Tự thám hiểm',()=>{
- if(s.tripAuto)return say('Đã bật tự thám hiểm.');
- s.tripAuto=true;save();armTrip();
-});
 button('Dừng thám hiểm',()=>{
  clearTimeout(tripTimer);delete s.tripAuto;delete s.tripPending;delete s.tripAt;
  if(s.explore){cancelStep();return returnToFields()}
@@ -2394,7 +2397,7 @@ if(s.run&&s.q[0]?.popup&&!s.explore){
  },2500);
 }
 else if(s.run)later(s.explore?explore:tick,2200);
-else say(warning||s.reason||(s.q.length?'Đã lưu danh sách. Bấm Chạy một lần để bắt đầu.':'Mở mỏ hoặc nhà có sẵn rồi bấm + Thêm. Ô trống dùng + Xây mới.'));
+else say(warning||s.reason||(s.q.length?'Đã lưu danh sách. Bấm Chơi một lần để bắt đầu.':'Mở mỏ hoặc nhà có sẵn rồi bấm + Thêm. Ô trống dùng + Xây mới.'));
 }
 function portable(){
  return {host:location.hostname,account,home,q:s.q.map(({id,title,level,name,v,popup,kind,screen,field,rush,cropBlocked,chain,category,detail})=>
@@ -2429,7 +2432,7 @@ receive.onclick=()=>{
  cancelStep();slots.clear();clearPick();opening=false;
  if(pending.legacy)sessionStorage.setItem(legacyTaken,account);
  s={q:pending.q,exchange:s.exchange,run:false,explore:false};pending=null;receive.hidden=true;
- render();syncMsg.textContent='Đã nhận. Kiểm tra danh sách rồi bấm Chạy.';say(syncMsg.textContent);
+ render();syncMsg.textContent='Đã nhận. Kiểm tra danh sách rồi bấm Chơi.';say(syncMsg.textContent);
 };
 // A legacy queue has no player ID. Only offer a stopped, same-village local copy.
 const legacyKey=server.toLowerCase()+'.queue.v1';
@@ -2689,7 +2692,7 @@ function fold(title,nodes){
 }
 const actionByText=t=>[...section.children].find(n=>n.tagName==='BUTTON'&&n.textContent===t);
 const upgradePanel=fold('Nâng cấp',[goalLabel,actionByText('+ Thêm'),extend,bulkRow,buildSelect,actionByText('+ Xây mới')]);
-const tripPanel=fold('Thám hiểm',[actionByText('Thám hiểm ngay'),actionByText('Tự thám hiểm'),actionByText('Dừng thám hiểm')]);
+const tripPanel=fold('Thám hiểm',[actionByText('Thám hiểm ngay'),actionByText('Dừng thám hiểm')]);
 tripStatus=add(section,'small');statusLine.after(tripStatus);tripStatus.style.display='block';
 const mapPanel=[...section.children].find(e=>e.tagName==='DETAILS'&&e.textContent.startsWith('Tìm đất'));
 const settings=fold('Cài đặt và chẩn đoán',[runHelp,extra,debugBox]);
