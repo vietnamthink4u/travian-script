@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.27
+// @version      1.1.28
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts8.x1.international.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
@@ -130,8 +130,8 @@ function choosePlayer(){
  }
  document.addEventListener('click',pick,true);
 }
-function uid(){
- if(profilePin().startsWith('n')){
+function uid(numericOnly=false){
+ if(!numericOnly&&profilePin().startsWith('n')){
   const n=userLabel();return n?labelId(n):'';
  }
  const found=new Set();
@@ -459,7 +459,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.27');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.28');
 const collapse=add(section,'button','−');
 collapse.type='button';collapse.title='Thu gọn hoặc mở bảng';collapse.style.float='right';
 add(ui,'style','section.compact > :not(b):not(button.foldControl){display:none!important}section.compact{width:190px}');
@@ -2487,40 +2487,83 @@ if(s.run&&s.q[0]?.popup&&!s.explore){
 else if(s.run)later(s.explore?explore:tick,2200);
 else say(warning||s.reason||(s.q.length?'Đã lưu danh sách. Bấm Chơi một lần để bắt đầu.':'Mở mỏ hoặc nhà có sẵn rồi bấm + Thêm. Ô trống dùng + Xây mới.'));
 }
+function syncIdentity(){
+ const player=sidebarLabel();
+ const rows=[...document.querySelectorAll('#sidebarBoxVillagelist .listEntry,.villageList .listEntry,.villageList .village,.villageList .villageEntry,#sidebarBoxVillagelist .villageEntry')];
+ const active=rows.filter(r=>r.matches('.active,[aria-current=true],[aria-current=page]'));
+ const row=active.length===1?active[0]:rows.length===1?rows[0]:null;
+ const id=numberId(row?.dataset.did||row?.dataset.villageId)||linkIdSafe(row);
+ const xy=labelText(row).replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'').replace(/−/g,'-').match(/\(?\s*(-?\d{1,3})\s*\|\s*(-?\d{1,3})\s*\)?$/);
+ const pos=xy?'xy'+Number(xy[1])+'_'+Number(xy[2]):'';
+ function linkIdSafe(r){
+  const a=r?.querySelector('a[href*="newdid="]');
+  return a?linkId(a):'';
+ }
+ return {playerId:numberId(account)||uid(true),playerKey:numberId(account)?(player?labelId(player):''):account,
+  villageId:numberId(home)||(pos===home?id:''),position:numberId(home)?(id===home||(!id&&active.length===1)?pos:''):home};
+}
+function syncId(value){
+ if(typeof value==='string')return value.trim();
+ return Number.isSafeInteger(value)?numberId(value):'';
+}
+function checkOwner(d){
+ if(!valid())throw Error('Chưa xác nhận được phiên hiện tại. Mở Tài nguyên đúng làng, tải lại rồi nhận lại.');
+ if(d?.host!==location.hostname)throw Error('Sai máy chủ. Tệp '+(d?.host||'thiếu tên miền')+' · Đang mở '+location.hostname);
+ const here=syncIdentity();
+ function check(label,value,current,id,alias,other,local){
+  const src=syncId(value);
+  if(!src)throw Error('Tệp thiếu ID '+label+'. Hãy lưu lại từ máy gửi.');
+  if(src===current)return;
+  const a=numberId(src),b=numberId(current);
+  if(!!a!==!!b){
+   const remote=syncId(a?alias:id),seen=a?other:local;
+   if((!remote||remote===current)&&(!seen||seen===src)&&(remote||seen))return;
+  }
+  throw Error('Không khớp '+label+'. Tệp #'+src+' · Máy này #'+current+'. '+(a&&b?'Chọn đúng '+label+' rồi thử lại.':'Cập nhật cả hai máy và lưu lại JSON từ máy gửi.'));
+ }
+ check('tài khoản',d.account,account,d.playerId,d.playerKey,here.playerId,here.playerKey);
+ check('làng',d.home,home,d.villageId,d.position,here.villageId,here.position);
+}
 function portable(){
- return {host:location.hostname,account,home,q:s.q.map(({id,title,level,name,v,popup,kind,screen,field,rush,cropBlocked,chain,category,detail})=>
+ return {host:location.hostname,account,home,...syncIdentity(),q:s.q.map(({id,title,level,name,v,popup,kind,screen,field,rush,cropBlocked,chain,category,detail})=>
  ({id:popup?undefined:id,title,level,name,v,popup,kind,screen,field,rush,cropBlocked,chain,category,detail}))};
 }
 const syncPanel=add(section,'details');
 add(syncPanel,'summary','Đồng bộ OneDrive · 2 PC');
 const syncMsg=add(syncPanel,'div','Dừng tool rồi chọn cùng tệp JSON trong thư mục OneDrive trên hai máy.');
 const receive=add(syncPanel,'button','Áp dụng danh sách');
+const syncList=add(syncPanel,'div');
+syncList.style.cssText='max-height:150px;overflow:auto;white-space:pre-line';
+function resetImport(){receive.hidden=true;pending=null;syncList.textContent=''}
 receive.hidden=true;
 let pending;
 function syncError(e){syncPanel.open=true;syncMsg.textContent=e.message||String(e)}
 function preview(d){
- syncPanel.open=true;receive.hidden=true;pending=null;
+ syncPanel.open=true;resetImport();
  if(s.run||s.transfer)throw Error('Dừng trước khi nhận.');
- if(!valid()||d?.account!==account||d?.home!==home)throw Error('Tệp khác tài khoản, khác làng hoặc thiếu ID. Không nhập.');
- if(d?.host!==location.hostname||!Array.isArray(d.q)||!d.q.length)throw Error('Sai máy chủ hoặc danh sách trống.');
- const v=village()||'popup';
- const q=d.q.map(j=>{
-  if(j.v!==v||typeof j.name!=='string'||typeof j.title!=='string'||!Number.isInteger(j.level)||j.level<0||j.level>100||
-    (!j.popup&&!/^\d+$/.test(j.id))||j.screen&&!/^\/(resources|village|village\/center|village\/resources|dorf[12]\.php)$/.test(j.screen))throw Error('Khác làng hoặc dữ liệu không hợp lệ.');
+ checkOwner(d);
+ if(!Array.isArray(d.q)||!d.q.length)throw Error('Danh sách trống hoặc thiếu trường q.');
+ const v=home;
+ const q=d.q.map((j,index)=>{
+  if(!j||syncId(j.v)!==syncId(d.home))throw Error('Mục '+(index+1)+' thiếu ID hoặc khác làng trong tệp.');
+  if(typeof j.name!=='string'||typeof j.title!=='string'||!Number.isInteger(j.level)||j.level<0||j.level>100||
+    (!j.popup&&!/^\d+$/.test(j.id))||j.screen&&!/^\/(resources|village|village\/center|village\/resources|dorf[12]\.php)$/.test(j.screen))throw Error('Dữ liệu không hợp lệ ở mục '+(index+1)+'.');
   const field=/^(aid:\d+:(\d+|slot)|buildingSlot\d+|build-\d+)$/.test(j.field)?j.field:undefined;
   const detail=/^\/(build\.php\?id=\d+|building(\/|\?id=)\d+)$/.test(j.detail)?j.detail:undefined;
   return {id:j.popup?crypto.randomUUID():String(j.id),title:j.title,name:j.name,level:j.level,v,popup:!!j.popup,screen:j.screen,kind:String(j.kind||'Ô'),field,detail,rush:!!j.rush,chain:!!j.chain,category:[0,1,2].includes(j.category)?j.category:undefined,cropBlocked:!!j.cropBlocked};
  });
  pending={q,v};receive.hidden=false;
- syncMsg.textContent='Nhận '+q.length+' mục · '+q[0].title+' · '+(d.code||'Tệp')+'. Kiểm tra đúng làng. '+(v==='popup'?'Không đọc được mã làng. ':'')+(q.some(j=>j.popup&&!j.field&&!j.detail)?'Có mục cần Gắn.':'');
+ syncList.textContent=q.map((j,i)=>(i+1)+'. '+j.title+' → '+(j.level+1)).join('\n');
+ syncList.scrollTop=0;
+ syncMsg.textContent='Bấm Áp dụng danh sách để nhận '+q.length+' mục · '+q[0].title+' · '+(d.code||'Tệp')+'. Kiểm tra đúng làng. '+(v==='popup'?'Không đọc được mã làng. ':'')+(q.some(j=>j.popup&&!j.field&&!j.detail)?'Có mục cần Gắn.':'');
 }
 receive.onclick=()=>{
- if(!pending||s.run||s.transfer||pending.v!==(village()||'popup'))return syncError(Error('Kiểm tra làng và dừng tool trước.'));
+ if(!pending||!valid()||s.run||s.transfer||pending.v!==(village()||'popup'))return syncError(Error('Kiểm tra làng và dừng tool trước.'));
  if(!confirm('Đúng tài khoản và làng? Thay '+s.q.length+' mục bằng '+pending.q.length+' mục? Máy gửi phải dừng.'))return;
  cancelStep();slots.clear();clearPick();opening=false;
  if(pending.legacy)sessionStorage.setItem(legacyTaken,account);
- s={q:pending.q,exchange:s.exchange,run:false,explore:false};pending=null;receive.hidden=true;
- render();syncMsg.textContent='Đã nhận. Kiểm tra danh sách rồi bấm Chơi.';say(syncMsg.textContent);
+ s={q:pending.q,tribe:s.tribe,strategy:s.strategy,townHall:s.townHall,exchange:s.exchange,run:false,explore:false};resetImport();
+ render();el('ol').scrollTop=0;el('ol').scrollIntoView({block:'nearest'});syncMsg.textContent='Đã nhận. Kiểm tra danh sách rồi bấm Chơi.';say(syncMsg.textContent);
 };
 // A legacy queue has no player ID. Only offer a stopped, same-village local copy.
 const legacyKey=server.toLowerCase()+'.queue.v1';
@@ -2561,7 +2604,7 @@ function exportQueue(download){
    const existing=await h.getFile();
    if(existing.size){
     const old=JSON.parse(await existing.text());
-    if(old.account!==account||old.home!==home||old.host!==location.hostname)throw Error('Tệp đang thuộc tài khoản hoặc làng khác.');
+    checkOwner(old);
    }
    const w=await h.createWritable();await w.write(JSON.stringify(data));await w.close();
    syncMsg.textContent='Đã lưu '+h.name+' · '+data.q.length+' mục · '+data.code+'. Chờ OneDrive đồng bộ.';
@@ -2573,25 +2616,20 @@ function exportQueue(download){
  };
 }
 add(syncPanel,'button','Lưu vào OneDrive').onclick=exportQueue(false);
-add(syncPanel,'button','Nhận từ OneDrive').onclick=async()=>{
- let h;
- try{
-  const win=document.defaultView;
-  if(!win?.showOpenFilePicker)return fileInput.click();
-  [h]=await win.showOpenFilePicker.call(win,picker);
-  preview(JSON.parse(await (await h.getFile()).text()));
- }catch(e){
-  if(e.name==='AbortError')return;
-  if(!h&&/illegal invocation/i.test(e.message)){
-   syncMsg.textContent='Chọn tệp JSON trong OneDrive. Nếu không thấy cửa sổ, bấm Mở JSON.';
-   return fileInput.click();
-  }
-  syncError(e);
- }
-};
+function chooseQueue(){
+ resetImport();
+ if(s.run||s.transfer)return syncError(Error('Dừng tool trước khi nhận.'));
+ syncMsg.textContent='Chọn '+queueFile+' trong thư mục OneDrive.';
+ fileInput.value='';fileInput.click();
+}
+add(syncPanel,'button','Nhận từ OneDrive').onclick=chooseQueue;
 add(syncPanel,'button','Tải JSON').onclick=exportQueue(true);
-add(syncPanel,'button','Mở JSON').onclick=()=>fileInput.click();
-fileInput.onchange=async()=>{try{const f=fileInput.files[0];if(f)preview(JSON.parse(await f.text()))}catch(e){syncError(e)}finally{fileInput.value=''}};
+add(syncPanel,'button','Mở JSON').onclick=chooseQueue;
+fileInput.onchange=async()=>{
+ const f=fileInput.files[0];if(!f)return;
+ try{preview(JSON.parse((await f.text()).replace(/^\uFEFF/,'')))}
+ catch(e){resetImport();syncError(e)}
+};
 function cropCount(tile){
  // Travian map translation keys for unoccupied valley layouts.
  const layout=String(tile.title??'').match(/\{k\.vt\}\s*\{k\.f(\d+)\}/i);
