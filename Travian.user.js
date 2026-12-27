@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.22
+// @version      1.1.25
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts8.x1.international.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
@@ -459,7 +459,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.22');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.25');
 const collapse=add(section,'button','−');
 collapse.type='button';collapse.title='Thu gọn hoặc mở bảng';collapse.style.float='right';
 add(ui,'style','section.compact > :not(b):not(button.foldControl){display:none!important}section.compact{width:190px}');
@@ -1156,8 +1156,8 @@ function snapshot(){
  Object.assign(map,found);
  if(field&&Object.keys(found).length===18)s.fieldsAt=Date.now();
  if(town&&Object.keys(found).length)s.townAt=Date.now();
- const tribe=one('.village1 [class*="tribe"],.village1[class*="tribe"],.buildingSlot[class*="tribe"]')?.className?.toString().match(/tribe([123])\b/);
- if(tribe){s.tribe=+tribe[1];section.querySelector('[aria-label="Bộ tộc"]').value=s.tribe}
+ const tribe=one('.village1 [class*="tribe"],.village1[class*="tribe"],.buildingSlot[class*="tribe"]')?.className?.toString().match(/tribe([1236])\b/);
+ if(tribe&&(tribe[1]!=='6'||server==='TS8')){s.tribe=+tribe[1];section.querySelector('[aria-label="Bộ tộc"]').value=s.tribe}
  for(const [k,sel] of Object.entries({cp:'[data-culture-points],.culturePoints .value',freeCrop:'#stockBarFreeCrop,.freeCrop .value',settlers:'.troops [data-unit="settler"] .num'})){
   const e=one(sel),n=num(e);if(e&&Number.isFinite(n))s[k]=n;
  }
@@ -1264,42 +1264,46 @@ function arrange(){
 const strategy=add(section,'details');
 add(strategy,'summary','Chiến thuật phát triển');
 const mode=add(strategy,'select');mode.setAttribute('aria-label','Mục tiêu');
-for(const [id,text] of [['2','Lên làng 2'],['3','Lên làng 3'],['support','Làng 1 hỗ trợ làng 2']])add(mode,'option',text).value=id;
+for(const [id,text] of [['2','Lên làng 2'],['3','Lên làng 3'],['support','Làng 1 hỗ trợ làng 2'],['raid','Raid Teuton']])add(mode,'option',text).value=id;
 mode.value=s.strategy||'2';
 mode.onchange=()=>{s.strategy=mode.value;save();analyze()};
 const tribe=add(strategy,'select');tribe.setAttribute('aria-label','Bộ tộc');
 for(const [i,t] of ['Bộ tộc…','Romans','Teutons','Gauls'].entries())add(tribe,'option',t).value=i;
+if(server==='TS8')add(tribe,'option','Người Ai Cập (Egyptians)').value='6';
 tribe.value=s.tribe||0;
 tribe.onchange=()=>{s.tribe=+tribe.value;save();analyze()};
 const summary=add(strategy,'div');summary.style.whiteSpace='pre-line';
 const festival=add(strategy,'label'),partyOpt=add(festival,'input');
 partyOpt.type='checkbox';partyOpt.checked=!!s.townHall;festival.append(' Thêm Tòa thị chính để mở lễ hội');
 partyOpt.onchange=()=>{s.townHall=partyOpt.checked;save()};
-add(strategy,'br');
+const festivalBreak=add(strategy,'br');
 const scan=add(strategy,'button','Phân tích làng'),make=add(strategy,'button','Tạo hàng chờ');
 const prices={1:[4600,4200,5800,4400],2:[5800,4400,4600,5200],3:[4400,5600,4200,3900]};
+if(server==='TS8')prices[6]=[4560,5890,4370,4180];
+function settlerPrice(){
+ const id=+tribe.value;
+ if(server!=='TS8')return s.settlerCost||prices[id];
+ if(!prices[id])return;
+ return s.settlerCostTribe===id&&s.settlerCost ? s.settlerCost : prices[id];
+}
 function analyze(){
  const list=Object.values(s.map||{});
- const level=g=>Math.max(0,...list.filter(t=>t.gid===g).map(t=>t.level));
  const fields=list.filter(t=>t.gid<=4);
- const price=s.settlerCost||prices[+tribe.value];
- summary.textContent=[
-  'Làng '+(village()||'chưa rõ')+' · '+fields.length+'/18 mỏ'+(fields.length?' · cấp '+Math.min(...fields.map(t=>t.level))+'–'+Math.max(...fields.map(t=>t.level)):''),
-  [15,10,11,25].map(g=>names[g]+' '+(level(g)||'—')).join(' · '),
-  'Sản lượng/giờ '+(s.production?.join(' / ')||'—')+' · Lúa dư '+(s.freeCrop??'—'),
-  'Kho hiện có '+[1,2,3,4].map(i=>num(one('#l'+i))||'—').join(' / '),
-  'Túi tướng '+(s.inventory?.join(' / ')||'—'),
-  'Điểm văn hóa '+(s.cp??'—')+(s.cpGoal?' · Thiếu '+Math.max(0,s.cpGoal-s.cp):'')+' · Dân định cư '+(s.settlers??'—')+'/3',
-  price?'Kho dự kiến '+capLevel(Math.max(5350,...price.slice(0,3)))+' · Kho lúa '+capLevel(price[3])+' (huấn luyện từng người)':'Chọn bộ tộc để tính kho.',
-  mode.value==='3'?'Lập lịch tại làng 2 còn ô mở rộng. Tại làng 1 chọn chế độ hỗ trợ.':'',
-  mode.value!=='support'?'Kiểm tra ô mở rộng, điểm văn hóa và giữ 750 mỗi loại khi lập làng.':'Ưu tiên Chợ và sản lượng để tiếp tế.'
- ].filter(Boolean).join('\n');
+ const raid=mode.value==='raid';
+ festival.hidden=festivalBreak.hidden=raid;
+ make.disabled=raid&&tribe.value!=='2';
+ summary.textContent='Làng '+(village()||'chưa rõ')+' · '+fields.length+'/18 mỏ'+(fields.length?' · cấp '+Math.min(...fields.map(t=>t.level))+'–'+Math.max(...fields.map(t=>t.level)):'');
+ if(make.disabled)summary.textContent+='\nChọn Teutons nếu đây là làng Teuton.';
+ else if(raid)summary.textContent+='\nBinh trường 1 · Trại lính 10 · Học viện 1';
 }
 function captureTrainingCost(){
  const row=settlerRow();
  if(!row)return;
  const values=[1,2,3,4].map(i=>num(row.querySelector('[data-resource="r'+i+'"],.r'+i+' + .value,.r'+i+' + span')));
- if(values.every(n=>n>=1000&&n<=20000))s.settlerCost=values;
+ if(values.every(n=>n>=1000&&n<=20000)){
+  s.settlerCost=values;
+  s.settlerCostTribe=+tribe.value;
+ }
 }
 function analyzeAll(){
  if(s.run)return say('Dừng trước khi phân tích.');
@@ -1344,10 +1348,18 @@ make.onclick=()=>{
  function mines(max){
   for(let n=1;n<=max;n++)for(const t of fields.filter(t=>t.level<n).sort((a,b)=>Number(b.gid===4)-Number(a.gid===4)||a.aid-b.aid))targets.push([t.gid,n,t.aid]);
  }
- if(mode.value==='support'){
+ if(mode.value==='raid'){
+  if(tribe.value!=='2'||s.tribe!==2)return say('Raid Teuton chỉ dành cho làng Teuton.');
+  // Open Clubs first, then unlock Scout research before expanding training capacity.
+  targets.push([15,3],[16,1],[19,1]);
+  mines(2);
+  targets.push([15,5],[19,3],[22,1],[10,3],[11,3],[19,5]);
+  mines(3);
+  targets.push([10,5],[11,4],[19,10]);
+ }else if(mode.value==='support'){
   targets.push([17,1]);mines(4);targets.push([17,3]);
  }else{
-  const cost=s.settlerCost||prices[+tribe.value];
+  const cost=settlerPrice();
   if(!cost)return say('Chọn đúng bộ tộc.');
   if(mode.value==='3'&&s.originVillage===village())return say('Hãy chuyển sang làng 2 để lập lịch Làng 3.');
   if(list.some(t=>[26,44].includes(t.gid)))return say('Làng này có Cung điện hoặc Trung tâm chỉ huy. Không thêm Lâu đài.');
@@ -1356,7 +1368,7 @@ make.onclick=()=>{
   if(mode.value==='2')mines(3);
   targets.push([25,10],[10,capLevel(Math.max(...cost.slice(0,3)))],[11,capLevel(cost[3])]);
  }
- if(partyOpt.checked)targets.push([24,1]);
+ if(mode.value!=='raid'&&partyOpt.checked)targets.push([24,1]);
  try{
   const {result,missing}=planQueue(s.q,targets,true);
   if(missing.length)return say('Cần chọn ô qua + Xây mới · '+missing.join(', ')+'. Sau đó tạo lại lịch.');
@@ -2762,6 +2774,63 @@ if(location.hostname==='ts9.x1.asia.travian.com'){
  reports.setAttribute('aria-label','Báo cáo raid Teuton');
  const result=add(panel,'div');result.style.whiteSpace='pre-line';
  add(panel,'small','7 ô/giờ, 60 tài nguyên/Chùy, chưa tính thưởng. Ưu tiên tài nguyên mỗi Chùy mỗi giờ. Đầy ≥90% tăng 25%, dưới 50% giảm quân. Gặp tổn thất thì dừng.');
+ const raidKey=key+'.raid24';
+ const field=(title,value='')=>{
+  const label=add(panel,'label',title+' '),input=add(label,'input');
+  input.style.width='85px';input.value=value;input.setAttribute('aria-label',title);
+  return input;
+ };
+ add(panel,'p','Mở Điểm tập kết → Gửi quân với biểu mẫu trống. Nhập tọa độ từ bản đồ. Kiểm tra lại trước khi gửi.');
+ const x=field('X'),y=field('Y'),scouts=field('Do thám','3'),clubs=field('Chùy','4');
+ const status=add(panel,'div');
+ status.setAttribute('role','status');
+ function coord(input){
+  const v=input.value.trim().replace(/−/g,'-');
+  if(!/^-?\d{1,3}$/.test(v)||Math.abs(+v)>200)throw Error('Kiểm tra tọa độ X và Y từ -200 đến 200.');
+  return +v;
+ }
+ function fillRaid(scout){
+  if(s.run||!village())throw Error('Dừng lịch và kiểm tra làng xuất quân.');
+  const a=coord(x),b=coord(y),qty=(scout?scouts:clubs).value.trim();
+  if(!/^[1-9]\d{0,5}$/.test(qty))throw Error('Nhập số quân nguyên dương.');
+  const forms=[...document.forms].filter(f=>f.querySelector('input[name=x]')&&f.querySelector('input[name=y]')&&f.getClientRects().length);
+  if(forms.length!==1)throw Error('Mở biểu mẫu Gửi quân có ô X và Y.');
+  const f=forms[0],get=sel=>{
+   const inputs=[...f.querySelectorAll(sel)].filter(el=>el.getClientRects().length&&!el.disabled&&!el.readOnly);
+   if(inputs.length!==1)throw Error('Không nhận diện được ô quân hoặc loại lệnh. Hãy điền tay.');
+   return inputs[0];
+  };
+  const fx=get('input[name=x]'),fy=get('input[name=y]');
+  const unit=get(scout?'input[name=t4],input[name="troop[t4]"]':'input[name=t1],input[name="troop[t1]"]');
+  const raid=get('input[type=radio][name=c][value="4"]');
+  if(!f.querySelector('.u11')||!f.querySelector('.u14'))throw Error('Chưa xác minh được quân Teuton.');
+  if([...f.querySelectorAll('input')].some(i=>/^(?:t\d+|troop\[t\d+\]|hero)$/.test(i.name)&&(i.type==='checkbox'?i.checked:+i.value>0))||
+     f.querySelector('input[name=dname]')?.value.trim()||
+     [fx,fy].some((i,j)=>i.value.trim()&&+i.value!==[a,b][j]))throw Error('Hãy mở biểu mẫu trống để tránh gửi nhầm.');
+  raid.click();
+  for(const [i,v] of [[fx,a],[fy,b],[unit,qty]]){
+   i.value=String(v);
+   for(const event of ['input','change'])i.dispatchEvent(new Event(event,{bubbles:true}));
+  }
+  if(!raid.checked||[fx,fy,unit].some((i,j)=>!i.isConnected||i.value!==String([a,b,qty][j])))throw Error('Form đã thay đổi. Kiểm tra lại từng ô.');
+  status.textContent='Đã điền '+qty+(scout?' Do thám':' Chùy')+' → ('+a+'|'+b+'). Chưa gửi. Kiểm tra mục tiêu và loại lệnh trong game.';
+ }
+ for(const scout of [true,false]){
+  const btn=add(panel,'button',scout?'Điền trinh sát':'Điền Chùy');
+  btn.type='button';
+  btn.onclick=()=>{try{fillRaid(scout)}catch(e){status.textContent=e.message}};
+ }
+ const choices=add(panel,'div');
+ function remember(){
+  try{localStorage.setItem(raidKey,JSON.stringify([reports.value,x.value,y.value,scouts.value,clubs.value]))}
+  catch{status.textContent='Không lưu được dữ liệu raid.'}
+ }
+ try{
+  const data=JSON.parse(localStorage.getItem(raidKey));
+  if(Array.isArray(data)&&data.length===5)[reports.value,x.value,y.value,scouts.value,clubs.value]=data;
+ }catch{}
+ for(const i of [x,y,scouts,clubs])i.oninput=remember;
+ add(panel,'small','Dùng X|Y thay tên trong báo cáo để chọn nhanh mục tiêu. Ví dụ 12|-8 3 4 240 0. Chỉ giữ báo cáo mới nhất mỗi làng.');
  reports.oninput=()=>{
   const rows=[],errors=[];
   reports.value.split('\n').forEach((line,i)=>{
@@ -2771,7 +2840,19 @@ if(location.hostname==='ts9.x1.asia.travian.com'){
   rows.sort((a,b)=>Number(!a.next)-Number(!b.next)||b.rate-a.rate);
   result.textContent=[...errors,...rows.map(r=>r.target+' · '+r.action+' · khứ hồi '+r.minutes+' phút'+(r.next?' · '+Math.round(r.rate)+' TN/Chùy/giờ':'')),
    ...(rows.length?['Tổng nếu gửi cùng lúc: '+rows.reduce((n,r)=>n+r.next,0)+' Chùy']:[])].join('\n');
+  remember();
+  choices.replaceChildren();
+  const targets=rows.map(r=>r.target.replace(/−/g,'-').match(/^(-?\d{1,3})\|(-?\d{1,3})$/));
+  const ids=targets.map(m=>m&&(+m[1]+'|'+ +m[2]));
+  rows.forEach((r,i)=>{
+   const m=targets[i];
+   if(!m||!r.next||errors.length||ids.indexOf(ids[i])!==ids.lastIndexOf(ids[i]))return;
+   const btn=add(choices,'button','Chọn '+ids[i]+' · '+r.next+' Chùy');
+   btn.type='button';
+   btn.onclick=()=>{x.value=m[1];y.value=m[2];clubs.value=r.next;remember();status.textContent='Đã chọn '+ids[i]+'. Kiểm tra lại báo cáo trinh sát.'};
+  });
  };
+ reports.oninput();
 }
 for(const d of section.querySelectorAll(':scope > details')){
  const pref=key+'.open.'+d.firstElementChild.textContent;
