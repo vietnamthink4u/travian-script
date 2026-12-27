@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.31
+// @version      1.1.32
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts8.x1.international.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
@@ -459,7 +459,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.31');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.32');
 const collapse=add(section,'button','−');
 collapse.type='button';collapse.title='Thu gọn hoặc mở bảng';collapse.style.float='right';
 add(ui,'style','section.compact > :not(b):not(button.foldControl){display:none!important}section.compact{width:190px}');
@@ -2886,12 +2886,26 @@ function rewardVisible(e){
 function rewardText(e){
  return clean(e.innerText||e.getAttribute('aria-label')||e.title||e.value||'').replace(/[!.]+$/,'').trim();
 }
+function overviewLabel(e){
+ const name=rewardText(e).replace(/^[!\s]+|[!\s]+$/g,'').replace(/\s*\(\d+\)$/,'');
+ return /^(tong quat nhiem vu|tong quan nhiem vu|quest overview|task overview|tasks overview)$/.test(name);
+}
+function overviewTrigger(){
+ // The village sidebar can be a text tile with a delegated click handler.
+ return [...document.querySelectorAll('span,div,h2,h3,h4,strong,b,button,a,[role=button]')].reverse().find(e=>
+  e.childElementCount<6&&e.textContent.length<90&&
+  !e.closest(rewardDialogs+',.shop,.premium,.gold,form,.chat,.message,.report,[data-price],[data-cost],a[href]:not([href^="#"])')&&
+  overviewLabel(e)&&rewardVisible(e));
+}
 function rewardArea(){
  const dialogs=[...document.querySelectorAll(rewardDialogs)].filter(rewardVisible);
  const front=dialogs.filter(d=>!dialogs.some(x=>d!==x&&d.contains(x)));
  if(front.length>1)return false;
  const d=front[0];
- if(!d)return [...document.querySelectorAll(rewardRoots)].find(rewardVisible)||null;
+ if(!d)return [...document.querySelectorAll(rewardRoots)].find(e=>rewardVisible(e)&&
+  !overviewLabel(e)&&!e.matches('button,a,[role=button]')&&
+  (!e.matches('#questOverview,.questOverview,.taskOverview')||!e.closest('#sidebarAfterContent,.sidebarBox,aside')||e.querySelector('.claimReward,.collectReward,[data-action="claimReward"]'))&&
+  (e.matches('.questWindow,.questDialog,#questWindow,#questDialog')||e.querySelector('button,[role=button],.button,.claimReward,.collectReward,.rewardButton,[data-action="claimReward"],[role=tab]')))||null;
  const title=d.querySelector('h1,h2,h3,.title,.dialogTitle,[role=heading]');
  return d.matches(rewardRoots)||d.querySelector(rewardRoots)||title&&/^(tong quat nhiem vu|nhiem vu|phan thuong nhiem vu|daily quests?|quests?|task overview|tasks?|daily rewards?)\b/.test(rewardText(title))?d:false;
 }
@@ -2916,18 +2930,34 @@ async function checkRewards(manual=false){
   if(!lock||!eligible())return;
   let opened=false,count=0,found=false;
   const visited=new Set(),clicked=new WeakSet();
+  let idle=0;
   rewardInfo.textContent='Đang kiểm tra nhiệm vụ…';
   for(let step=0;step<30&&eligible();step++){
    const area=rewardArea();
    if(area===false)break;
    if(!area&&!/^\/(resources|village|dorf[12]\.php)\/?$/.test(location.pathname))break;
    const choices=buttons(area||document);
+   if(!area&&!visited.has('overview')){
+    const tile=overviewTrigger();
+    if(tile){
+     visited.add('overview');visited.add(rewardText(tile));clicked.add(tile);
+     rewardInfo.textContent='Đang mở Tổng quát nhiệm vụ…';
+     opened=true;tile.click();
+     for(let i=0;i<20&&eligible()&&!rewardArea();i++)await wait(250);
+     if(!rewardArea()){
+      rewardInfo.textContent='Đã bấm Tổng quát nhiệm vụ nhưng chưa thấy bảng. Mở bảng bằng tay rồi bấm Nhận ngay.';
+      return;
+     }
+     await wait(600);continue;
+    }
+   }
    if(area){
     found=true;
-    const claim=choices.find(e=>/^(nhan|nhan thuong|nhan phan thuong|nhan tat ca|nhan tat ca phan thuong|thu thap|thu thap phan thuong|claim|collect|claim all|collect all|(?:claim|collect)(?: all)? rewards?)$/.test(rewardText(e))&&
+    const claim=choices.find(e=>/^(nhan|nhan ngay|nhan thuong|nhan phan thuong|nhan phan thuong ngay|nhan tat ca|nhan tat ca phan thuong|thu thap|thu thap phan thuong|lay phan thuong|claim|collect|claim all|collect all|(?:claim|collect)(?: all)? rewards?)$/.test(rewardText(e))&&
      !e.closest('.claimed,.locked,[data-claimed=true]')&&!/\b(confirm|spend|cost|price|xac nhan)\b/.test(clean(e.title+' '+e.className)));
     if(claim){
      if(clicked.has(claim)||count>=20)break;
+     idle=0;
      const rewardTextSnapshot=rewardText(claim);clicked.add(claim);claim.click();count++;await wait(1400);
      if(rewardVisible(claim)&&claim.isConnected&&buttons(area).includes(claim)&&rewardText(claim)===rewardTextSnapshot)break;
      continue;
@@ -2937,8 +2967,13 @@ async function checkRewards(manual=false){
     if(e.matches('[aria-selected=true],.active')||clicked.has(e))return false;
     const name=rewardText(e).replace(/\s*\(\d+\)$/,"");
     return !visited.has(name)&&(/^(nhiem vu (hang )?ngay|nhiem vu lang|nhiem vu chung|nhiem vu the gioi|daily (quests?|tasks?|rewards?)|village tasks|world tasks)$/.test(name)||
-     !area&&(/^(tong quat nhiem vu|nhiem vu|quest overview|task overview|quests|tasks)$/.test(name)||e.matches('#questmasterButton,.questmasterButton')));
+     !area&&!visited.has('overview')&&(/^(tong quat nhiem vu|nhiem vu|quest overview|task overview|quests|tasks)$/.test(name)||e.matches('#questmasterButton,.questmasterButton')));
    });
+   if(!next&&area&&!count&&idle++<6){await wait(400);continue}
+   if(!next&&manual&&area&&!count){
+    rewardInfo.textContent='Đã mở bảng nhưng chưa nhận diện được nút thưởng. Chọn nhiệm vụ có thưởng rồi bấm Nhận ngay.';
+    sessionStorage.setItem(stamp,String(Date.now()));return;
+   }
    if(!next&&opened&&area&&found){
     const close=buttons(area).find(e=>e.matches('.close,.dialogClose,[data-action=close]')||/^(dong|close)$/.test(rewardText(e)));
     if(close){close.click();opened=false;await wait(700);if(!rewardArea())continue}
@@ -2946,7 +2981,7 @@ async function checkRewards(manual=false){
    if(!next)break;
    visited.add(rewardText(next).replace(/\s*\(\d+\)$/,""));clicked.add(next);
    if(!area)opened=true;
-   next.click();await wait(1600);
+   idle=0;next.click();await wait(1600);
   }
   if(!eligible())return;
   const end=rewardArea();
