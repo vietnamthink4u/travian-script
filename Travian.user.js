@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.28
+// @version      1.1.29
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts8.x1.international.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
@@ -60,7 +60,7 @@ if(location.origin===lobbyOrigin){
  setTimeout(check,1200);
  return;
 }
-const server={'ts2.x1.europe.travian.com':'TS2','ts8.x1.international.travian.com':'TS8','ts9.x1.asia.travian.com':'TS9'}[location.hostname];
+const worlds={'ts2.x1.europe.travian.com':'TS2','ts8.x1.international.travian.com':'TS8','ts9.x1.asia.travian.com':'TS9'},server=worlds[location.hostname];
 if(!server)return;
 const base=server.toLowerCase()+'.queue.v2';
 const pinKey=base+'.profile',tabKey=base+'.active';
@@ -459,7 +459,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.28');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.29');
 const collapse=add(section,'button','−');
 collapse.type='button';collapse.title='Thu gọn hoặc mở bảng';collapse.style.float='right';
 add(ui,'style','section.compact > :not(b):not(button.foldControl){display:none!important}section.compact{width:190px}');
@@ -1264,7 +1264,7 @@ function arrange(){
 const strategy=add(section,'details');
 add(strategy,'summary','Chiến thuật phát triển');
 const selectors=add(strategy,'div');
-selectors.style.cssText='display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:6px';
+selectors.style.cssText='display:grid;grid-template-columns:70px minmax(0,3fr) minmax(0,2fr);gap:6px';
 function strategySelect(label){
  const field=add(selectors,'label',label);
  const select=add(field,'select');
@@ -1272,6 +1272,9 @@ function strategySelect(label){
  select.style.cssText='display:block;width:100%;min-width:0';
  return select;
 }
+const world=strategySelect('Máy chủ');
+for(const id of Object.values(worlds))add(world,'option',id).value=id;
+world.value=server;
 const mode=strategySelect('Nhiệm vụ');
 for(const [id,text] of [['2','Lên làng 2'],['3','Lên làng 3'],['support','Làng 1 hỗ trợ làng 2'],['raid','Raid']])add(mode,'option',text).value=id;
 const gaulPlans={
@@ -1287,15 +1290,32 @@ const gaulPlans={
 if(server==='TS2')add(mode,'option','Phòng thủ').value='defense';
 mode.value=({gaulRaid:'raid',gaulDef:'defense'})[s.strategy]||s.strategy||'2';
 function selectedGaulPlan(){
- return server==='TS2'&&tribe.value==='3' ? gaulPlans[mode.value] : null;
+ return world.value==='TS2'&&tribe.value==='3' ? gaulPlans[mode.value] : null;
 }
 if(!mode.value)mode.value='2';
-mode.onchange=()=>{s.strategy=mode.value;save();analyze()};
+mode.onchange=()=>{if(world.value===server){s.strategy=mode.value;save()}analyze()};
 const tribe=strategySelect('Bộ tộc');
 for(const [i,t] of ['Bộ tộc…','Romans','Teutons','Gauls'].entries())add(tribe,'option',t).value=i;
 if(server==='TS8')add(tribe,'option','Người Ai Cập (Egyptians)').value='6';
 tribe.value=s.tribe||0;
-tribe.onchange=()=>{s.tribe=+tribe.value;save();analyze()};
+tribe.onchange=()=>{if(world.value===server){s.tribe=+tribe.value;save()}analyze()};
+const openWorld=add(strategy,'a');
+openWorld.target='_blank';openWorld.rel='noopener noreferrer';openWorld.hidden=true;
+openWorld.style.color='#ceffa8';
+let localChoice=[mode.value,tribe.value];
+world.onchange=()=>{
+ const id=world.value;
+ if(!scan.disabled)localChoice=[mode.value,tribe.value];
+ mode.querySelector('[value="defense"]')?.remove();
+ tribe.querySelector('[value="6"]')?.remove();
+ if(id==='TS2')add(mode,'option','Phòng thủ').value='defense';
+ if(id==='TS8')add(tribe,'option','Người Ai Cập (Egyptians)').value='6';
+ if(id===server)[mode.value,tribe.value]=localChoice;
+ openWorld.hidden=id===server;
+ openWorld.textContent=id===server?'':'Mở '+id+' trong tab mới ↗';
+ openWorld.href='https://'+Object.keys(worlds).find(host=>worlds[host]===id)+'/resources';
+ analyze();
+};
 const summary=add(strategy,'div');summary.style.whiteSpace='pre-line';
 const festival=add(strategy,'label'),partyOpt=add(festival,'input');
 partyOpt.type='checkbox';partyOpt.checked=!!s.townHall;festival.append(' Thêm Tòa thị chính để mở lễ hội');
@@ -1315,12 +1335,15 @@ function analyze(){
  const fields=list.filter(t=>t.gid<=4);
  const raid=mode.value==='raid';
  const gaul=selectedGaulPlan();
- festival.hidden=festivalBreak.hidden=raid||mode.value==='defense';
+ const previewWorld=world.value!==server;
+ scan.disabled=previewWorld;
+ festival.hidden=festivalBreak.hidden=previewWorld||raid||mode.value==='defense';
  make.disabled=!gaul&&(mode.value==='defense'||(raid&&tribe.value!=='2'));
- summary.textContent='Làng '+(village()||'chưa rõ')+' · '+fields.length+'/18 mỏ'+(fields.length?' · cấp '+Math.min(...fields.map(t=>t.level))+'–'+Math.max(...fields.map(t=>t.level)):'');
+ summary.textContent=previewWorld?'Xem trước '+world.value+' · Đang ở '+server:'Làng '+(village()||'chưa rõ')+' · '+fields.length+'/18 mỏ'+(fields.length?' · cấp '+Math.min(...fields.map(t=>t.level))+'–'+Math.max(...fields.map(t=>t.level)):'');
  if(gaul)summary.textContent+='\n'+gaul.hint;
- else if(make.disabled)summary.textContent+='\n'+(mode.value==='defense'?'Phòng thủ chỉ hỗ trợ Gauls.':server==='TS2'?'Raid hỗ trợ Teutons và Gauls.':'Raid chỉ hỗ trợ Teutons.');
+ else if(make.disabled)summary.textContent+='\n'+(mode.value==='defense'?'Phòng thủ chỉ hỗ trợ Gauls.':world.value==='TS2'?'Raid hỗ trợ Teutons và Gauls.':'Raid chỉ hỗ trợ Teutons.');
  else if(raid)summary.textContent+='\nBinh trường 1 · Trại lính 10 · Học viện 1';
+ if(previewWorld)make.disabled=true;
 }
 function captureTrainingCost(){
  const row=settlerRow();
@@ -1364,6 +1387,7 @@ function scanStep(tries=0){
 }
 scan.onclick=analyzeAll;
 make.onclick=()=>{
+ if(world.value!==server)return;
  if(s.run||location.pathname!=='/village'||!village())return say('Dừng và về trung tâm làng cần lập lịch.');
  snapshot();analyze();
  if(make.disabled)return say("Nhiệm vụ chưa hỗ trợ bộ tộc này.");
