@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.39
+// @version      1.1.40
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts8.x1.international.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
@@ -459,7 +459,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.39');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.40');
 const collapse=add(section,'button','−');
 collapse.type='button';collapse.title='Thu gọn hoặc mở bảng';collapse.style.float='right';
 add(ui,'style','section.compact > :not(b):not(button.foldControl){display:none!important}section.compact{width:190px}');
@@ -1337,8 +1337,12 @@ const world=strategySelect('Máy chủ');
 for(const id of Object.values(worlds))add(world,'option',id).value=id;
 world.value=server;
 const mode=strategySelect('Nhiệm vụ');
-for(const [id,text] of [['2','Lên làng 2'],['3','Lên làng 3'],['support','Làng 1 hỗ trợ làng 2'],['raid','Raid']])add(mode,'option',text).value=id;
+for(const [id,text] of [['2','Lên làng 2'],['3','Lên làng 3'],['support','Làng 1 hỗ trợ làng 2'],['raid','Raid'],['culture','Tăng điểm văn hóa']])add(mode,'option',text).value=id;
 const gaulPlans={
+ culture:{hint:'Đại sứ quán, Chợ, Học viện, Nhà chính → cấp 10 · Không lễ hội',
+  start:[[15,1],[18,1],[15,3],[17,1],[18,3],[17,3],[15,5],[22,1]],
+  middle:[[18,5],[17,5],[22,5]],
+  finish:[6,7,8,9,10].flatMap(n=>[18,17,22,15].map(g=>[g,n]))},
  raid:{hint:'Học viện 5 · Chuồng ngựa 10 · Theutates Thunder',
   start:[[15,3],[16,1],[19,3],[15,5],[22,1]],
   middle:[[10,4],[11,3],[13,3],[22,5],[20,3]],
@@ -1351,7 +1355,7 @@ const gaulPlans={
 if(server==='TS2')add(mode,'option','Phòng thủ').value='defense';
 mode.value=({gaulRaid:'raid',gaulDef:'defense'})[s.strategy]||s.strategy||'2';
 function selectedGaulPlan(){
- return world.value==='TS2'&&tribe.value==='3' ? gaulPlans[mode.value] : null;
+ return (world.value==='TS2'||mode.value==='culture')&&tribe.value==='3' ? gaulPlans[mode.value] : null;
 }
 if(!mode.value)mode.value='2';
 mode.onchange=()=>{if(world.value===server){s.strategy=mode.value;save()}analyze()};
@@ -1398,11 +1402,12 @@ function analyze(){
  const gaul=selectedGaulPlan();
  const previewWorld=world.value!==server;
  scan.disabled=previewWorld;
- festival.hidden=festivalBreak.hidden=previewWorld||raid||mode.value==='defense';
- make.disabled=!gaul&&(mode.value==='defense'||(raid&&tribe.value!=='2'));
+ const gaulOnly=['culture','defense'].includes(mode.value);
+ festival.hidden=festivalBreak.hidden=previewWorld||raid||gaulOnly;
+ make.disabled=!gaul&&(gaulOnly||(raid&&tribe.value!=='2'));
  summary.textContent=previewWorld?'Xem trước '+world.value+' · Đang ở '+server:'Làng '+(village()||'chưa rõ')+' · '+fields.length+'/18 mỏ'+(fields.length?' · cấp '+Math.min(...fields.map(t=>t.level))+'–'+Math.max(...fields.map(t=>t.level)):'');
  if(gaul)summary.textContent+='\n'+gaul.hint;
- else if(make.disabled)summary.textContent+='\n'+(mode.value==='defense'?'Phòng thủ chỉ hỗ trợ Gauls.':world.value==='TS2'?'Raid hỗ trợ Teutons và Gauls.':'Raid chỉ hỗ trợ Teutons.');
+ else if(make.disabled)summary.textContent+='\n'+(gaulOnly?'Chọn Gauls để dùng nhiệm vụ này.':world.value==='TS2'?'Raid hỗ trợ Teutons và Gauls.':'Raid chỉ hỗ trợ Teutons.');
  else if(raid)summary.textContent+='\nBinh trường 1 · Trại lính 10 · Học viện 1';
  if(previewWorld)make.disabled=true;
 }
@@ -1462,11 +1467,11 @@ make.onclick=()=>{
  }
  const gaul=selectedGaulPlan();
  if(gaul){
-  if(server!=='TS2'||tribe.value!=='3'||s.tribe!==3)return say('Chỉ áp dụng cho làng Gaul trên TS2.');
+  if(tribe.value!=='3'||s.tribe!==3)return say('Chỉ áp dụng cho làng Gaul.');
   targets.push(...gaul.start);
-  mines(2);
+  if(mode.value!=='culture')mines(2);
   targets.push(...gaul.middle);
-  mines(3);
+  if(mode.value!=='culture')mines(3);
   targets.push(...gaul.finish);
  }else if(mode.value==='raid'){
   if(tribe.value!=='2'||s.tribe!==2)return say('Raid Teuton chỉ dành cho làng Teuton.');
