@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.34
+// @version      1.1.35
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts8.x1.international.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
@@ -459,7 +459,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.34');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.35');
 const collapse=add(section,'button','−');
 collapse.type='button';collapse.title='Thu gọn hoặc mở bảng';collapse.style.float='right';
 add(ui,'style','section.compact > :not(b):not(button.foldControl){display:none!important}section.compact{width:190px}');
@@ -2846,6 +2846,144 @@ function setupCroppers(){
  };
 }
 setupCroppers();
+function setupOasisFinder(){
+ const panel=add(section,'details');
+ add(panel,'summary','Tìm ốc đảo');
+ const animals=['Chuột','Nhện','Rắn','Dơi','Lợn rừng','Sói','Gấu','Cá sấu','Hổ','Voi'];
+ const english=['rat','spider','snake','bat','wild boar','wolf','bear','crocodile','tiger','elephant'];
+ const label=add(panel,'label','Loài thú '),filter=add(label,'select');
+ filter.setAttribute('aria-label','Loài thú');
+ add(filter,'option','Voi hoặc Gấu').value='both';
+ add(filter,'option','Tất cả').value='all';
+ animals.forEach((name,i)=>add(filter,'option',name).value=i+31);
+ const line=add(panel,'div');
+ const coords=['X','Y'].map(axis=>{
+  const input=add(add(line,'label',axis+' '),'input');
+  input.type='number';input.style.width='54px';input.min=-200;input.max=200;
+  return input;
+ });
+ const range=add(line,'select');range.setAttribute('aria-label','Phạm vi ốc đảo');
+ for(const n of [5,10,15,20])add(range,'option','±'+n+' ô').value=n;
+ const here=add(panel,'button','Tọa độ làng'),go=add(panel,'button','Tìm ốc đảo'),stop=add(panel,'button','Dừng tìm');
+ const note=add(panel,'div'),total=add(panel,'small'),list=add(panel,'div');
+ list.style.cssText='max-height:220px;overflow:auto';
+ let task,rows=[],origin='';
+ stop.disabled=true;
+ function draw(){
+  list.replaceChildren();
+  for(const p of rows){
+   const matches=Object.entries(p.units).filter(([id])=>filter.value==='all'||filter.value===id||filter.value==='both'&&['37','40'].includes(id));
+   if(!matches.length)continue;
+   const a=add(list,'a','('+p.x+'|'+p.y+') · '+Math.sqrt(p.d).toFixed(1)+' ô · '+matches.map(([id,n])=>animals[id-31]+' × '+n).join(', '));
+   a.href='/karte.php?x='+p.x+'&y='+p.y;a.target='_blank';a.rel='noopener noreferrer';a.style.cssText='display:block;color:#c9eea4;padding:3px';
+  }
+  total.textContent=origin?origin+' · '+list.childElementCount+' ốc đảo phù hợp':'';
+ }
+ filter.value=localStorage.getItem(key+'.animal')||'both';
+ filter.onchange=()=>{draw();localStorage.setItem(key+'.animal',filter.value)};
+ here.onclick=()=>{
+  const xy=villageLabel().xy;
+  if(!xy){note.textContent='Nhập X và Y của làng.';return}
+  coords.forEach((e,i)=>e.value=xy[i+1].replace('−','-'));note.textContent='';
+ };
+ if(!wasLogin)here.click();
+ function species(v){
+  const name=clean(v);
+  const id=name.match(/^(?:u|unit|t)?(3[1-9]|40)$/);
+  if(id)return +id[1];
+  const i=animals.findIndex((a,i)=>[clean(a),english[i],english[i]+'s',i===5?'wolves':null,i===4?'heo rung':null].includes(name));
+  return i<0?0:i+31;
+ }
+ function parse(data,summary=false){
+  const units={};
+  let known=false;
+  function record(id,n){
+   if(!id||n==null)return;
+   const v=String(n).replace(/[\s.,\u200e\u200f]/g,'');
+   if(!/^\d+$/.test(v))return;
+   known=true;if(+v)units[id]=+v;
+  }
+  for(const obj of [data,data?.data,data?.response,data?.tile,data?.oasis]){
+   const troops=obj?.animals??obj?.troops??obj?.units;
+   if(!troops||typeof troops!=='object')continue;
+   if(!summary&&!Object.keys(troops).length)known=true;
+   for(const [k,u] of Object.entries(troops)){
+    record(species(u?.unitId??u?.id??u?.type??u?.name??k),u?.amount??u?.count??u?.quantity??u);
+   }
+  }
+  const html=typeof data==='string'?data:data?.html??data?.data?.html??data?.response?.html??data?.text??(typeof data?.data==='string'?data.data:null);
+  if(typeof html==='string'){
+   const tpl=document.createElement('template');tpl.innerHTML=html;
+   const root=tpl.content;
+   for(const icon of root.querySelectorAll('img,i,.unit,[data-unit-id]')){
+    const id=species(icon.dataset.unitId||icon.className.match(/\bu(?:3[1-9]|40)\b/)?.[0]||icon.title||icon.alt);
+    if(!id)continue;
+    const row=icon.closest('tr,li,.troop,.unitRow')||icon.parentElement;
+    const cell=row?.querySelector('.val,.value,.num,.amount,.count,.unitCount,[data-count]')||icon.closest('td')?.nextElementSibling||icon.nextElementSibling;
+    record(id,cell?.dataset.count??cell?.textContent);
+   }
+   if(/\b(no troops|no animals|khong co quan|khong co thu)\b/.test(clean(root.textContent)))known=true;
+  }
+  return known?units:null;
+ }
+ stop.onclick=()=>task?.abort();
+ go.onclick=async()=>{
+  if(task)return;
+  const [x,y]=coords.map(e=>e.valueAsNumber),r=+range.value;
+  if(![x,y].every(v=>Number.isInteger(v)&&Math.abs(v)<=200)){note.textContent='Nhập tọa độ nguyên từ -200 đến 200.';return}
+  if(!valid()){note.textContent='Kiểm tra tài khoản và làng.';return}
+  task=new AbortController();const signal=task.signal;
+  for(const e of [go,here,range,...coords])e.disabled=true;
+  stop.disabled=false;rows=[];origin='Tâm ('+x+'|'+y+') ±'+r;draw();
+  const wrap=v=>((v+200)%401+401)%401-200;
+  const seen=new Set(),oases=new Map(),points=[];
+  let requests=0,unknown=0,checked=0;
+  async function read(path,body){
+   if(requests++)await new Promise(resolve=>setTimeout(resolve,1200));
+   signal.throwIfAborted();
+   if(!valid())throw Error('Đã đổi làng hoặc tài khoản.');
+   const res=await fetch('/api/v1/map/'+path,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Requested-With':'XMLHttpRequest'},body:JSON.stringify(body),signal:AbortSignal.any([signal,AbortSignal.timeout(15000)])});
+   if(!res.ok)throw Error(path+' · HTTP '+res.status);
+   const text=await res.text();try{return JSON.parse(text)}catch{return text}
+  }
+  try{
+   for(let i=-r;i<=r;i++)for(let j=-r;j<=r;j++)points.push({x:wrap(x+i),y:wrap(y+j),d:i*i+j*j});
+   points.sort((a,b)=>a.d-b.d);
+   for(let k=0;k<20;k++){
+    const p=points.find(t=>!seen.has(t.x+','+t.y));if(!p)break;
+    note.textContent='Đọc bản đồ · '+seen.size+'/'+points.length+' ô';
+    const data=await read('position',{data:{x:p.x,y:p.y,zoomLevel:3,ignorePositions:[]}});
+    const tiles=data.tiles||data.data?.tiles||data.response?.tiles;
+    if(!Array.isArray(tiles)||!tiles.length)throw Error('Không đọc được bản đồ.');
+    const before=seen.size;
+    for(const t of tiles){
+     const pos=t.position||t,tx=Number(pos.x),ty=Number(pos.y);
+     if(![tx,ty].every(v=>Number.isInteger(v)&&Math.abs(v)<=200))continue;
+     const dx=wrap(tx-x),dy=wrap(ty-y);if(Math.max(Math.abs(dx),Math.abs(dy))>r)continue;
+     const id=tx+','+ty;seen.add(id);
+     if(t.villageId>0||t.village?.id>0)continue;
+     if(t.isOasis===true||+t.isOasis===1||t.oasis===true||+t.oasis>0||t.oasis?.id>0||t.oasisId>0||/\b(oasis|oc dao)\b/.test(clean([t.type,t.title,t.text].join(' ')))){
+      oases.set(id,{x:tx,y:ty,d:dx*dx+dy*dy,units:parse(t,true)});
+     }
+    }
+    if(seen.size===before)break;
+   }
+   for(const p of [...oases.values()].sort((a,b)=>a.d-b.d)){
+    signal.throwIfAborted();
+    note.textContent='Kiểm tra ốc đảo '+(checked+1)+'/'+oases.size;
+    if(!p.units)p.units=parse(await read('tile-details',{x:p.x,y:p.y}));
+    checked++;
+    if(!p.units)unknown++;
+    else if(Object.keys(p.units).length){rows.push(p);draw()}
+   }
+   note.textContent='Đã quét '+seen.size+'/'+points.length+' ô · '+checked+' ốc đảo · Chưa rõ quân '+unknown+'.';
+  }catch(e){note.textContent=(signal.aborted?'Đã dừng.':e.message)+' Kết quả tạm · '+checked+'/'+oases.size+' ốc đảo.'}
+  finally{task=null;stop.disabled=true;for(const e of [go,here,range,...coords])e.disabled=false}
+ };
+ return panel;
+}
+const oasisPanel=setupOasisFinder();
+
 function fold(title,nodes){
  const d=add(section,'details');add(d,'summary',title);
  for(const n of nodes)if(n)d.append(n);
@@ -3057,7 +3195,7 @@ async function checkRewards(manual=false){
 }
 setInterval(()=>checkRewards(),15000);
 setTimeout(()=>checkRewards(),3500);
-section.append(upgradePanel,strategy,tasks,tripPanel,rewardPanel,mapPanel,syncPanel,settings);
+section.append(upgradePanel,strategy,tasks,tripPanel,rewardPanel,mapPanel,oasisPanel,syncPanel,settings);
 function raidAdvice(line){
  const parts=line.trim().split(/\s+/);
  const [target,...data]=parts;
