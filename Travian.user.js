@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.38
+// @version      1.1.39
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts8.x1.international.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
@@ -459,7 +459,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.38');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.39');
 const collapse=add(section,'button','−');
 collapse.type='button';collapse.title='Thu gọn hoặc mở bảng';collapse.style.float='right';
 add(ui,'style','section.compact > :not(b):not(button.foldControl){display:none!important}section.compact{width:190px}');
@@ -603,7 +603,7 @@ function resourceLink(field){
  if(links.length===1)return links[0];
 }
 function canonical(field){
- const n=/^buildingSlot([1-9]|1[0-8])$/.exec(field||'')?.[1]||/^aid:(\d+):/.exec(field||'')?.[1];
+ const n=/^buildingSlot([1-9]|1[0-8]|40)$/.exec(field||'')?.[1]||/^aid:(\d+):/.exec(field||'')?.[1];
  return n?'aid:'+n:field;
 }
 function fieldKey(t){
@@ -662,7 +662,49 @@ function remember(j,slot){
 function shape(t){
  return [t.localName,t.classList.value,clean(t.innerText||'').slice(0,60),t.getAttribute('title'),t.getAttribute('aria-label')].join('|');
 }
+const wallGids=[31,32,33,42,43];
+const wallSelector='[data-aid="40"],[data-building-slot="40"],[data-slot-id="40"],.buildingSlot40,#buildingSlot40,.buildingSlot.a40,.buildingSlot.g33,.buildingSlot.g31,.buildingSlot.g32,.wall,.cityWall,#wall,.palisade,.village3 .g33,.village3 .g31,.village3 .g32,a[href*="aid=40"],a[href*="id=40"],area[href*="id=40"]';
+function wallSlot(){
+ if(!/^\/(village(?:\/center)?|dorf2\.php)\/?$/.test(location.pathname))return null;
+ const parts=[],gids=new Set(),levels=new Set();
+ for(const e of document.querySelectorAll(wallSelector)){
+  if(e.closest('form,.buildingQueue,.buildingList,.premium,.gold,.dialog,[role=dialog],#sidebarAfterContent,.tooltip'))continue;
+  const a=e.closest('a[href],area[href]');
+  const url=a&&new URL(a.getAttribute('href'),location.href);
+  if(url&&(url.origin!==location.origin||!/^\/(building|build\.php)$/.test(url.pathname)||
+   [...url.searchParams].some(([k,v])=>k==='gid'?!/^\d+$/.test(v):!['id','aid','slot'].includes(k)||v!=='40')))continue;
+  const aid=e.closest('[data-aid]')?.dataset.aid||e.dataset.buildingSlot||e.dataset.slotId||url?.searchParams.get('aid')||url?.searchParams.get('id');
+  if(aid&&aid!=='40')continue;
+  const cls=e.getAttribute('class')||'';
+  const name=clean([e.dataset.name,e.title,e.getAttribute('aria-label'),e.dataset.tooltip].join(' '));
+  const gid=Number(e.dataset.gid||url?.searchParams.get('gid')||cls.match(/\b(?:gid|g)(31|32|33|42|43)\b/)?.[1]||0);
+  if(gid>0&&!wallGids.includes(gid))continue;
+  if(!active(e)&&!e.querySelector('svg,path,.level,.labelLayer'))continue;
+  if(e.closest('.buildingSlot')?.dataset.aid&&e.closest('.buildingSlot').dataset.aid!=='40')continue;
+  if(gid>0)gids.add(gid);
+  if(/\b(tuong rao|palisade)\b/.test(name)||e.matches('.palisade'))gids.add(33);
+  if(/\b(tuong thanh|city wall)\b/.test(name))gids.add(31);
+  if(/\b(tuong dat|earth wall)\b/.test(name))gids.add(32);
+  if(!e.closest('.underConstruction,.under-construction')&&!e.querySelector('.underConstruction,.under-construction')){
+   const n=readSlotLevel(e,false);
+   if(n!==null&&n>=0&&n<=20)levels.add(n);
+  }
+  const pick=sel=>[...e.querySelectorAll(sel)].find(el=>active(el)&&!el.closest('a,form,.premium,.gold'));
+  const target=a||pick('svg.buildingShape path,svg path')||pick('.buildingShape,.labelLayer,.level')||e;
+  if(active(target)&&!target.closest('form,.gold,.premium'))parts.push({target,rank:a?4:target.matches('path')?3:target!==e?2:1});
+ }
+ if(!parts.length)return null;
+ return {target:parts.sort((a,b)=>b.rank-a.rank)[0].target,gid:[...gids][0],conflict:gids.size>1,level:levels.size===1?[...levels][0]:null};
+}
+function wallJob(j){
+ return j.popup&&wallGids.includes(gidOf({name:j.name}))&&(!j.field||canonical(j.field)==='aid:40'||j.field==='buildingSlot40');
+}
 function restore(j){
+ if(wallJob(j)){
+  const wall=wallSlot();
+  if(wall&&!wall.conflict&&(!wall.gid||wall.gid===gidOf({name:j.name})))return {target:wall.target,signature:signature(wall.target)};
+  return;
+ }
  let candidates=[];
  if(j.field?.startsWith('aid:')){
   candidates=[...document.querySelectorAll('a[href],area[href]')].filter(t=>mapKey(t)===j.field&&active(t));
@@ -739,7 +781,8 @@ window.addEventListener('pointerdown',e=>{
  if(s.run&&!s.explore&&s.q[0]?.popup)stop('Đã tạm dừng vì bạn thao tác trong game.');
  if(e.target.closest('a.buildingView,a.resourceView,a.village[href="/village"],a.village[href="/resources"]')){clearPick();return}
  if(e.target.closest('.contentTitleButton,.buildingList,.confirmationDialog'))return;
- const tile=e.target.closest('div.buildingSlot[data-aid],.wall[data-aid="40"],.cityWall[data-aid="40"]');
+ const ring=e.target.closest(wallSelector)?wallSlot():null;
+ const tile=e.target.closest('div.buildingSlot[data-aid],.wall[data-aid="40"],.cityWall[data-aid="40"]')||ring?.target;
  if(tile||location.pathname==='/resources')snapshot();
  if(!tile&&(newSite()||(!s.arm&&current())))return;
  if(tile)report('Ô '+tile.dataset.aid+' · gid '+(tile.dataset.gid||'trống')+' · '+(tile.dataset.name||'').slice(0,35));
@@ -757,7 +800,7 @@ window.addEventListener('pointerdown',e=>{
   const sel=target.localName+'['+attr+'="'+value+'"]';
   if(document.querySelectorAll(sel).length===1){locator=sel;break}
  }
- picked={target,constructing:!!target.closest('.underConstruction,.buildingUnderConstruction,.under-construction'),point:mapPoint(target),locator,field:fieldKey(target),shape:shape(target),screen:location.pathname,time:Date.now(),signature:signature(target)};
+ picked={target,constructing:!!target.closest('.underConstruction,.buildingUnderConstruction,.under-construction'),point:mapPoint(target),locator,field:ring&&!ring.conflict?'aid:40:'+(ring.gid||'slot'):fieldKey(target),shape:shape(target),screen:location.pathname,time:Date.now(),signature:signature(target)};
  const {target:omit,...record}=picked;
  sessionStorage.setItem(pickKey,JSON.stringify(record));
  if(mapKey(target))report('Đã ghi '+mapKey(target));
@@ -787,7 +830,7 @@ function waitingToOpen(j){
  return true;
 }
 function reopen(j){
- if(j.detail&&/^\/(?:build\.php\?id=\d+|(?:village\/)?(?:building|field|resource|build)s?(?:\/|\?id=)\d+)$/.test(j.detail)){
+ if(!wallJob(j)&&j.detail&&/^\/(?:build\.php\?id=\d+|(?:village\/)?(?:building|field|resource|build)s?(?:\/|\?id=)\d+)$/.test(j.detail)){
   if((village()||'popup')!==j.v||route()===j.detail)return stop('Kiểm tra làng và đường dẫn ô.');
   if(waitingToOpen(j))return;
   s.resume={id:j.id,at:Date.now()};save();location.assign(j.detail);return;
@@ -821,16 +864,20 @@ function reopen(j){
   j.switching=true;save();link.click();return later(tick,2000);
  }
  delete j.switching;
- if(j.chain&&j.kind==='Công trình'){
+ if(j.chain&&j.kind==='Công trình'&&!wallJob(j)){
   const aid=canonical(j.field)?.split(':')[1];
   if(!/^\d+$/.test(aid))return stop('Thiếu mã ô trong lịch nâng cấp.');
   const candidates=[...document.querySelectorAll('div.buildingSlot[data-aid],a[href],area[href],.wall[data-aid],.cityWall[data-aid]')].filter(t=>active(t)&&mapKey(t).startsWith('aid:'+aid+':'));
   const keys=[...new Set(candidates.map(mapKey))].filter(k=>!k.endsWith(':slot')&&!k.endsWith(':0'));
-  if(keys.length===1){j.field=keys[0];save()}
+  if(keys.length===1){
+   const expected=gidOf({name:j.name});
+   if(expected>0&&+keys[0].split(':')[2]!==expected)return stop('Ô '+aid+' đã đổi loại công trình. Kiểm tra hàng chờ.');
+   j.field=keys[0];save()
+  }
  }
  const link=resourceLink(j.field);
  if(link){j.field=mapKey(link);delete j.point;delete j.locator;save()}
- if(j.kind==='Xây mới'||j.field?.startsWith('aid:')||!slot||!slot.target.isConnected||!active(slot.target)||signature(slot.target)!==slot.signature){
+ if(wallJob(j)||j.kind==='Xây mới'||j.field?.startsWith('aid:')||!slot||!slot.target.isConnected||!active(slot.target)||signature(slot.target)!==slot.signature){
   slot=restore(j);
   if(j.kind!=='Xây mới'&&!j.field?.startsWith('aid:')&&(!slot||!active(slot.target)))slot=byPoint(j);
   if(slot)slots.set(j,slot);
@@ -1162,6 +1209,10 @@ function snapshot(){
   if(!t)continue;
   const aid=+t.field?.split(':')[1],gid=[25,10,11,15][i];
   if(aid>=19&&aid<=41&&!found[aid])found[aid]={aid,gid,name:t.name,level:t.level,screen:location.pathname};
+ }
+ if(town){
+  const wall=wallSlot();
+  if(wall&&!wall.conflict&&wall.gid&&wall.level>0)found[40]={aid:40,gid:wall.gid,level:wall.level,name:clean(names[wall.gid]),screen:location.pathname};
  }
  Object.assign(map,found);
  if(field&&Object.keys(found).length===18)s.fieldsAt=Date.now();
@@ -1770,19 +1821,30 @@ function confirmedLevel(j,level){
  save();later(j.popup?advance:tick,350);return true;
 }
 function skipOnMap(j){
- if(j.kind==='Xây mới'&&location.pathname===j.screen&&j.v===liveVillage()){
-  const id=canonical(j.field)?.split(':')[1],g=gidOf(j);
-  const actual=s.map?.[id];
-  if(actual?.gid===g&&actual.level>0&&one('.buildingSlot[data-aid="'+id+'"][data-gid="'+g+'"]'))return confirmedLevel(j,actual.level);
+ if(!j.popup||village()!==j.v||current())return false;
+ const expected=gidOf({name:j.name});
+ if(wallJob(j)){
+  const g=expected;
+  if(j.kind!=='Xây mới'||!j.field)j.field='aid:40:'+g;
+  if(!j.screen||j.screen==='/building')j.screen='/village';
+  const wall=wallSlot();
+  if(!wall)return false;
+  if(wall.conflict||wall.gid&&wall.gid!==g){stop('Ô 40 có loại tường khác. Kiểm tra lại hàng chờ.');return true}
+  if(wall.level>j.level&&(wall.gid===g||!wall.gid&&({1:31,2:32,3:33})[s.tribe]===g))return confirmedLevel(j,wall.level);
+  return false;
  }
- if(!j.popup||!j.field?.match(/^aid:\d+:[1-9]\d*$/)||(village()||'popup')!==j.v||current())return false;
- const [,aid,gid]=j.field.split(':');
- const sel='[data-aid="'+aid+'"][data-gid="'+gid+'"]';
- const nodes=[...document.querySelectorAll('.village1 a.level'+sel+', .buildingSlot'+sel+' .level, a.level'+sel)]
-  .filter(e=>e.getClientRects().length&&!e.closest('.underConstruction,.buildingList,.buildingQueue'));
- if(nodes.length!==1)return false;
- const text=nodes[0].innerText.trim();
- return /^\d{1,2}$/.test(text)&&confirmedLevel(j,+text);
+ const aid=Number(canonical(j.field)?.split(':')[1]);
+ if(!Number.isInteger(aid)||aid<1||aid>41||aid===40)return false;
+ const g=expected>0?expected:gidOf(j);
+ if(!(g>0)||!canonical(j.field).startsWith('aid:'))return false;
+ const levels=new Set();
+ for(const e of document.querySelectorAll('[data-aid="'+aid+'"][data-gid="'+g+'"]')){
+  if(!e.getClientRects().length||e.closest('.underConstruction,.under-construction,.buildingList,.buildingQueue,.dialog,form')||
+   !e.matches('.buildingSlot,a.level,a[href],.resourceField,[data-level]'))continue;
+  const n=readSlotLevel(e,aid<=18);
+  if(n!==null&&n<=20)levels.add(n);
+ }
+ return levels.size===1&&confirmedLevel(j,[...levels][0]);
 }
 function startQueue(fast){
  if(s.explore){s.startAfterTrip=fast?'fast':'normal';save();return say('Sẽ bắt đầu xây ngay sau khi kiểm tra thám hiểm.')}
