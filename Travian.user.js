@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.36
+// @version      1.1.37
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts8.x1.international.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
@@ -459,7 +459,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.36');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.37');
 const collapse=add(section,'button','−');
 collapse.type='button';collapse.title='Thu gọn hoặc mở bảng';collapse.style.float='right';
 add(ui,'style','section.compact > :not(b):not(button.foldControl){display:none!important}section.compact{width:190px}');
@@ -1834,7 +1834,8 @@ for(const [label,fast] of [['Chơi',false],['Chơi ngay',true]]){
  });
  el('section').lastElementChild.dataset.run='1';
 }
-button('Dừng',()=>{stopRewards();delete s.startAfterTrip;armed?.cancel();stop('Đã dừng. Lệnh đã gửi vẫn có hiệu lực.')});
+let cancelRaid=()=>{};
+button('Dừng',()=>{cancelRaid();stopRewards();delete s.startAfterTrip;armed?.cancel();stop('Đã dừng. Lệnh đã gửi vẫn có hiệu lực.')});
 
 function cancelStep(){
  clearTimeout(timer);pendingStep=null;
@@ -3198,109 +3199,225 @@ async function checkRewards(manual=false){
 setInterval(()=>checkRewards(),15000);
 setTimeout(()=>checkRewards(),3500);
 section.append(upgradePanel,strategy,tasks,tripPanel,rewardPanel,mapPanel,oasisPanel,syncPanel,settings);
-function raidAdvice(line){
- const parts=line.trim().split(/\s+/);
- const [target,...data]=parts;
- const [distance,sent,loot,lost]=data.map(Number);
- if(parts.length!==5||!data.every(x=>Number.isFinite(+x))||distance<=0||
-    ![sent,loot,lost].every(Number.isSafeInteger)||sent<1||loot<0||lost<0||lost>sent||loot>60*sent)
-  throw Error('Kiểm tra dữ liệu và sức mang của đội Chùy.');
- const minutes=Math.ceil(distance*120/7);
- const fill=loot/(60*sent);
- const next=lost||!loot?0:fill>=0.9?Math.ceil(sent*1.25):fill<0.5?Math.min(sent,Math.max(2,Math.ceil(loot/48))):sent;
- const rate=loot*7/(2*distance*sent);
- return {target,minutes,next,rate,action:lost?'Dừng · trinh sát lại':!loot?'Bỏ qua vòng tới':next+' Chùy'};
-}
 if(location.hostname==='ts9.x1.asia.travian.com'){
  const panel=add(section,'details');
  strategy.after(panel);
  add(panel,'summary','Raid Teuton · TS9 x1');
- add(panel,'p','Chỉ xét làng đã trinh sát, ngoài bảo hộ. Tránh đồng minh, quân thủ và bẫy. Chọn Cướp bóc. Không tự gửi quân.');
- add(panel,'div','Mỗi dòng một báo cáo mới nhất của đội chỉ có Chùy. Nhập tên viết liền, khoảng cách (ô), quân gửi, tổng tài nguyên lấy được, quân mất.');
- const reports=add(panel,'textarea');
- reports.rows=4;reports.style.width='95%';reports.placeholder='A 3 4 240 0\nB 4.5 6 180 0';
- reports.setAttribute('aria-label','Báo cáo raid Teuton');
- const result=add(panel,'div');result.style.whiteSpace='pre-line';
- add(panel,'small','7 ô/giờ, 60 tài nguyên/Chùy, chưa tính thưởng. Ưu tiên tài nguyên mỗi Chùy mỗi giờ. Đầy ≥90% tăng 25%, dưới 50% giảm quân. Gặp tổn thất thì dừng.');
- const raidKey=key+'.raid24';
- const field=(title,value='')=>{
-  const label=add(panel,'label',title+' '),input=add(label,'input');
-  input.style.width='85px';input.value=value;input.setAttribute('aria-label',title);
-  return input;
- };
- add(panel,'p','Mở Điểm tập kết → Gửi quân với biểu mẫu trống. Nhập tọa độ từ bản đồ. Kiểm tra lại trước khi gửi.');
- const x=field('X'),y=field('Y'),scouts=field('Do thám','3'),clubs=field('Chùy','4');
- const status=add(panel,'div');
- status.setAttribute('role','status');
- function coord(input){
-  const v=input.value.trim().replace(/−/g,'-');
-  if(!/^-?\d{1,3}$/.test(v)||Math.abs(+v)>200)throw Error('Kiểm tra tọa độ X và Y từ -200 đến 200.');
-  return +v;
- }
- function fillRaid(scout){
-  if(s.run||!village())throw Error('Dừng lịch và kiểm tra làng xuất quân.');
-  const a=coord(x),b=coord(y),qty=(scout?scouts:clubs).value.trim();
-  if(!/^[1-9]\d{0,5}$/.test(qty))throw Error('Nhập số quân nguyên dương.');
-  const forms=[...document.forms].filter(f=>f.querySelector('input[name=x]')&&f.querySelector('input[name=y]')&&f.getClientRects().length);
-  if(forms.length!==1)throw Error('Mở biểu mẫu Gửi quân có ô X và Y.');
-  const f=forms[0],get=sel=>{
-   const inputs=[...f.querySelectorAll(sel)].filter(el=>el.getClientRects().length&&!el.disabled&&!el.readOnly);
-   if(inputs.length!==1)throw Error('Không nhận diện được ô quân hoặc loại lệnh. Hãy điền tay.');
-   return inputs[0];
-  };
-  const fx=get('input[name=x]'),fy=get('input[name=y]');
-  const unit=get(scout?'input[name=t4],input[name="troop[t4]"]':'input[name=t1],input[name="troop[t1]"]');
-  const raid=get('input[type=radio][name=c][value="4"]');
-  if(!f.querySelector('.u11')||!f.querySelector('.u14'))throw Error('Chưa xác minh được quân Teuton.');
-  if([...f.querySelectorAll('input')].some(i=>/^(?:t\d+|troop\[t\d+\]|hero)$/.test(i.name)&&(i.type==='checkbox'?i.checked:+i.value>0))||
-     f.querySelector('input[name=dname]')?.value.trim()||
-     [fx,fy].some((i,j)=>i.value.trim()&&+i.value!==[a,b][j]))throw Error('Hãy mở biểu mẫu trống để tránh gửi nhầm.');
-  raid.click();
-  for(const [i,v] of [[fx,a],[fy,b],[unit,qty]]){
-   i.value=String(v);
-   for(const event of ['input','change'])i.dispatchEvent(new Event(event,{bubbles:true}));
-  }
-  if(!raid.checked||[fx,fy,unit].some((i,j)=>!i.isConnected||i.value!==String([a,b,qty][j])))throw Error('Form đã thay đổi. Kiểm tra lại từng ô.');
-  status.textContent='Đã điền '+qty+(scout?' Do thám':' Chùy')+' → ('+a+'|'+b+'). Chưa gửi. Kiểm tra mục tiêu và loại lệnh trong game.';
- }
- for(const scout of [true,false]){
-  const btn=add(panel,'button',scout?'Điền trinh sát':'Điền Chùy');
-  btn.type='button';
-  btn.onclick=()=>{try{fillRaid(scout)}catch(e){status.textContent=e.message}};
- }
- const choices=add(panel,'div');
- function remember(){
-  try{localStorage.setItem(raidKey,JSON.stringify([reports.value,x.value,y.value,scouts.value,clubs.value]))}
-  catch{status.textContent='Không lưu được dữ liệu raid.'}
- }
+ const types={1:['Chùy',60,7],2:['Giáo',40,7],3:['Rìu',50,6],5:['Paladin',110,10],6:['Kỵ sĩ Teuton',80,9]};
+ const draftKey=key+'.raid37',runKey=draftKey+'.run';
+ const unit=add(add(panel,'label','Quân '),'select');
+ for(const [id,[name]] of Object.entries(types))add(unit,'option',name).value=id;
+ const qty=add(add(panel,'label',' Số quân mỗi lượt '),'input');
+ qty.type='number';qty.min=1;qty.value=4;qty.style.width='60px';
+ add(panel,'div','Danh sách gửi · mỗi dòng X|Y hoặc X|Y số_quân. Số riêng thay số mặc định.');
+ const targets=add(panel,'textarea');targets.placeholder='12|-8\n15|6 10';targets.setAttribute('aria-label','Danh sách gửi');
+ const preview=add(panel,'div');
+ add(panel,'small','Mở Binh trường → Gửi quân. Chỉ nhập mục tiêu đã kiểm tra. Tự gửi một vòng, chờ ngẫu nhiên 2–200 giây mỗi lượt.');
+ add(panel,'br');
+ const fillBtn=add(panel,'button','Điền dòng đầu'),scout=add(panel,'button','Điền do thám');
+ const start=add(panel,'button','Tự gửi danh sách'),halt=add(panel,'button','Dừng raid');
+ const status=add(panel,'div');status.style.color='#ffdf97';
+ const log=add(panel,'div');
+ const reportType=add(panel,'select');
+ for(const [v,t] of [['raid','Báo cáo cướp'],['spy','Báo cáo do thám']])add(reportType,'option',t).value=v;
+ add(panel,'div','X|Y tổng_tài_nguyên quân_gửi quân_chết · Không nhập khoảng cách. Báo cáo không tự gửi.');
+ const reports=add(panel,'textarea');reports.placeholder='12|-8 240 4 0';reports.setAttribute('aria-label','Báo cáo');
+ for(const t of [reports,targets]){t.rows=4;t.style.width='96%'}
+ const result=add(panel,'div');
+ for(const el of [preview,result,log])el.style.cssText='white-space:pre-line;max-height:145px;overflow:auto';
+ const fields=[targets,qty,unit,reports,reportType];
  try{
-  const data=JSON.parse(localStorage.getItem(raidKey));
-  if(Array.isArray(data)&&data.length===5)[reports.value,x.value,y.value,scouts.value,clubs.value]=data;
+  const draft=JSON.parse(localStorage.getItem(draftKey));
+  if(draft)fields.forEach((el,i)=>el.value=draft[i]);
+  else{
+   const old=JSON.parse(localStorage.getItem(key+'.raid24'));
+   if(old?.[0])reports.value=old[0].split('\n').map(l=>l.trim().split(/\s+/)).filter(a=>a.length===5&&a[0].includes('|')).map(([p,,n,r,k])=>[p,r,n,k].join(' ')).join('\n');
+  }
  }catch{}
- for(const i of [x,y,scouts,clubs])i.oninput=remember;
- add(panel,'small','Dùng X|Y thay tên trong báo cáo để chọn nhanh mục tiêu. Ví dụ 12|-8 3 4 240 0. Chỉ giữ báo cáo mới nhất mỗi làng.');
- reports.oninput=()=>{
-  const rows=[],errors=[];
-  reports.value.split('\n').forEach((line,i)=>{
-   if(!line.trim())return;
-   try{rows.push(raidAdvice(line))}catch(e){errors.push('Dòng '+(i+1)+' · '+e.message)}
+ function requireRaid(ok,msg){if(!ok)throw Error(msg)}
+ function origin(){
+  const xy=villageLabel().xy;
+  if(xy)return xy.slice(1,3).map(n=>Number(n.replace('−','-')));
+ }
+ function parseRaid(text,report=false){
+  const seen=new Set(),homeXY=origin();
+  return text.replace(/[\u200e\u200f\u202a-\u202e]/g,'').replace(/−/g,'-').split('\n').flatMap((raw,i)=>{
+   if(!raw.trim())return [];
+   const err='Dòng '+(i+1)+' · ';
+   const m=raw.trim().match(/^\(?\s*(-?\d{1,3})\s*[|,]\s*(-?\d{1,3})\s*\)?(?:\s+(.+))?$/);
+   requireRaid(m&&Math.abs(+m[1])<=200&&Math.abs(+m[2])<=200,err+'Kiểm tra X|Y.');
+   const x=+m[1],y=+m[2],id=x+'|'+y;
+   requireRaid(!seen.has(id),err+'Trùng '+id);seen.add(id);
+   const nums=m[3]?m[3].split(/\s+/):[];
+   requireRaid((report?nums.length===3:nums.length<=1)&&nums.every(n=>/^\d{1,9}$/.test(n)),err+'Sai số cột hoặc số liệu.');
+   const [loot,n,lost]=report?nums.map(Number):[0,Number(nums[0]??qty.value),0];
+   requireRaid(Number.isSafeInteger(n)&&n>0&&n<=999999&&lost<=n,err+'Kiểm tra số quân.');
+   const dist=homeXY&&Math.hypot(...homeXY.map((v,j)=>Math.abs((v-[x,y][j]+601)%401-200)));
+   requireRaid(dist!==0,err+'Trùng làng xuất quân.');
+   return [{x,y,id,n,loot,lost,dist}];
   });
-  rows.sort((a,b)=>Number(!a.next)-Number(!b.next)||b.rate-a.rate);
-  result.textContent=[...errors,...rows.map(r=>r.target+' · '+r.action+' · khứ hồi '+r.minutes+' phút'+(r.next?' · '+Math.round(r.rate)+' TN/Chùy/giờ':'')),
-   ...(rows.length?['Tổng nếu gửi cùng lúc: '+rows.reduce((n,r)=>n+r.next,0)+' Chùy']:[])].join('\n');
-  remember();
-  choices.replaceChildren();
-  const targets=rows.map(r=>r.target.replace(/−/g,'-').match(/^(-?\d{1,3})\|(-?\d{1,3})$/));
-  const ids=targets.map(m=>m&&(+m[1]+'|'+ +m[2]));
-  rows.forEach((r,i)=>{
-   const m=targets[i];
-   if(!m||!r.next||errors.length||ids.indexOf(ids[i])!==ids.lastIndexOf(ids[i]))return;
-   const btn=add(choices,'button','Chọn '+ids[i]+' · '+r.next+' Chùy');
-   btn.type='button';
-   btn.onclick=()=>{x.value=m[1];y.value=m[2];clubs.value=r.next;remember();status.textContent='Đã chọn '+ids[i]+'. Kiểm tra lại báo cáo trinh sát.'};
-  });
+ }
+ const distance=p=>p.dist==null?'chưa đọc được tọa độ làng':p.dist.toFixed(2)+' ô';
+ function refreshRaid(){
+  const [name,cap,speed]=types[unit.value];
+  try{
+   const rows=parseRaid(targets.value);
+   preview.textContent=rows.length?rows.map(p=>p.id+' · '+distance(p)+' · '+p.n+' '+name).join('\n')+'\nTổng '+rows.reduce((a,p)=>a+p.n,0)+' '+name:'';
+  }catch(e){preview.textContent=e.message}
+  result.replaceChildren();
+  try{
+   const spy=reportType.value==='spy';
+   for(const p of parseRaid(reports.value,true)){
+    const fill=p.loot/(cap*p.n);
+    const next=p.lost||!p.loot||spy?0:fill>=.9?Math.ceil(p.n*1.25):fill<.5?Math.min(p.n,Math.max(2,Math.ceil(p.loot/(cap*.8)))):p.n;
+    const row=add(result,'div',p.id+' · '+distance(p)+(p.dist?' · ~'+Math.ceil(p.dist*120/(spy?9:speed))+' phút khứ hồi':'')+' · ');
+    if(next){
+     add(row,'button','Thêm '+next+' '+name).onclick=()=>{
+      try{
+       if(parseRaid(targets.value).some(t=>t.id===p.id))throw Error('Đã có '+p.id);
+       targets.value=(targets.value.trim()+'\n'+p.id+' '+next).trim();remember();
+      }catch(e){status.textContent=e.message}
+     };
+    }else row.append(p.lost?'Có tổn thất · dừng':spy?p.loot+' TN nhìn thấy · kiểm tra quân thủ':'Bỏ qua');
+   }
+  }catch(e){result.textContent=e.message}
+ }
+ function remember(){localStorage.setItem(draftKey,JSON.stringify(fields.map(e=>e.value)));refreshRaid()}
+ fields.forEach(el=>el.oninput=remember);refreshRaid();
+ const visible=e=>e.getClientRects().length&&!e.disabled&&getComputedStyle(e).visibility!=='hidden';
+ function unique(root,selector){
+  const els=[...root.querySelectorAll(selector)].filter(visible);
+  requireRaid(els.length===1,'Không xác định được '+selector+'. Mở Gửi quân trống.');
+  return els[0];
+ }
+ function ready(){
+  requireRaid(valid()&&!s.run&&!s.explore&&!s.transfer&&!s.scanning&&!armed&&!checkingRewards&&!s.tripAuto,'Dừng lịch, thám hiểm và kiểm tra làng trước.');
+ }
+ const troopInputs='input[name^="troop["],input[name^="t"],input[name=hero]';
+ function fillRaid(p,t){
+  ready();
+  const f=unique(document,'input[name=x]').form;
+  requireRaid(f&&f.querySelector('.u11')&&f.querySelector('.u14'),'Chưa xác minh được biểu mẫu Teuton.');
+  const x=unique(f,'input[name=x]'),y=unique(f,'input[name=y]'),u=unique(f,'input[name=t'+t+'],input[name="troop[t'+t+']"]');
+  const raid=unique(f,'input[type=radio][name=c][value="4"]');
+  const others=()=>[...f.querySelectorAll(troopInputs)].some(i=>i!==u&&/^(t\d+|troop\[t\d+\]|hero)$/.test(i.name)&&(['checkbox','radio'].includes(i.type)?i.checked:+i.value>0));
+  requireRaid(!others()&&!+u.value&&!f.querySelector('[name=dname]')?.value.trim()&&[x,y].every((i,j)=>!i.value||+i.value===[p.x,p.y][j]),'Hãy mở biểu mẫu trống.');
+  const max=u.getAttribute('max')||u.dataset.max;
+  requireRaid(!max||+max>=p.n,'Không đủ quân.');
+  raid.click();
+  const values=[[x,p.x],[y,p.y],[u,p.n]];
+  for(const [el,v] of values){el.value=v;for(const ev of ['input','change'])el.dispatchEvent(new Event(ev,{bubbles:true}))}
+  const verify=()=>requireRaid(raid.checked&&!others()&&values.every(([i,v])=>i.isConnected&&i.value===String(v)&&i.checkValidity()),'Biểu mẫu thay đổi.');
+  verify();return {f,verify};
+ }
+ function manual(spy){
+  try{
+   const p=parseRaid(targets.value)[0];requireRaid(p,'Nhập tọa độ trước.');
+   fillRaid(p,spy?4:unit.value);
+   status.textContent='Đã điền '+p.n+' '+(spy?'Do thám':types[unit.value][0])+' → '+p.id+'. Chưa gửi.';
+  }catch(e){status.textContent=e.message}
+ }
+ fillBtn.onclick=()=>manual(false);scout.onclick=()=>manual(true);
+ let job=null,busy=false;
+ const write=()=>sessionStorage.setItem(runKey,JSON.stringify(job));
+ function controls(){
+  for(const e of [...fields,fillBtn,scout,start])e.disabled=!!job;
+  halt.disabled=!job;result.inert=!!job;
+  if(job)log.textContent=job.notes.join('\n');
+ }
+ function finish(msg){
+  job=null;sessionStorage.removeItem(runKey);controls();status.textContent=msg;
+ }
+ halt.onclick=()=>finish('Đã dừng. Lệnh đã gửi vẫn có hiệu lực.');
+ cancelRaid=()=>{if(job)halt.onclick()};
+ const delay=()=>Date.now()+1000*(2+Math.floor(Math.random()*199));
+ function transition(stage){
+  job.stage=stage;job.at=Date.now();write();
+ }
+ function submit(f,final){
+  const btn=unique(f,'button[type=submit],input[type=submit],button#ok,button#troopSendForm');
+  requireRaid(!btn.closest('.gold,.premium,[data-cost]')&&!btn.querySelector('.gold,.price')&&!/gold|vang|mua|buy/.test(clean(btn.innerText||btn.value)),'Nút gửi không rõ.');
+  requireRaid(new URL(f.action,location.href).origin===location.origin,'Sai máy chủ.');
+  transition(final?'sent':'review');btn.click();
+ }
+ function confirmRaid(f,p,t){
+  const text=clean(f.innerText).replace(/−/g,'-');
+  const coords=[...text.matchAll(/(-?\d{1,3})\s*\|\s*(-?\d{1,3})/g)];
+  const matches=(name,v)=>f.querySelector('[name="'+name+'"]')?.value===String(v);
+  requireRaid((coords.length&&coords.every(m=>+m[1]===p.x&&+m[2]===p.y))||(!coords.length&&matches('x',p.x)&&matches('y',p.y)),'Không khớp đích.');
+  requireRaid((matches('c',4)||/\b(cuop boc|raid)\b/.test(text))&&!/vien tro|reinforcement|normal attack|tan cong thuong/.test(text)&&![...f.querySelectorAll('[name=c]')].some(i=>i.value!=='4'),'Không xác minh được Cướp bóc.');
+  const icon=f.querySelector('.u'+(10+Number(t)));
+  const header=icon?.closest('tr'),row=header?.nextElementSibling;
+  const amounts=[];
+  if(row){
+   for(const cell of header.cells){
+    if(!cell.querySelector('.unit,[class*="u1"],.u20,.hero'))continue;
+    const n=row.cells[cell.cellIndex]?.textContent.trim().replace(/[.,\s]/g,'');
+    if(n&&n!=='0'&&n!=='-')amounts.push([cell.contains(icon),Number(n)]);
+   }
+  }
+  const hidden=[...f.querySelectorAll(troopInputs)].filter(i=>/^(t\d+|troop\[t\d+\]|hero)$/.test(i.name)&&+i.value>0);
+  const okHidden=hidden.length===1&&['t'+t,'troop[t'+t+']'].includes(hidden[0].name)&&+hidden[0].value===p.n;
+  const okTable=amounts.length===1&&amounts[0][0]&&amounts[0][1]===p.n;
+  requireRaid((okTable||okHidden)&&(!hidden.length||okHidden)&&(!row||okTable),'Chưa xác minh đúng loại và số quân.');
+ }
+ function raidSuccess(){return [...document.querySelectorAll('.success,.successMessage,.messageSuccess,.confirmation,[role=status]')].some(e=>visible(e)&&/da gui quan|quan da duoc gui|quan doi da duoc gui|troops (?:have been |were )?sent|troops successfully sent/.test(clean(e.innerText)))}
+ async function step(){
+  if(!job||busy||document.hidden)return;
+  busy=true;
+  const run=job;
+  try{
+   ready();
+   requireRaid(new URL(job.url).origin===location.origin&&['wait','review','sent'].includes(job.stage),'Phiên raid không hợp lệ.');
+   const p=job.rows[job.index],t=job.t;
+   const title=(job.index+1)+'/'+job.rows.length+' · '+p.id+' · '+p.n+' '+types[t][0];
+   requireRaid(Date.now()-job.at<300000,'Phiên raid hết hạn.');
+   if(job.stage==='wait'){
+    requireRaid(!raidSuccess(),'Còn thông báo gửi quân cũ.');
+    const sec=Math.ceil((job.due-Date.now())/1000);
+    status.textContent=title+' · Chờ '+Math.max(0,sec)+' giây';
+    if(sec>0)return;
+    requireRaid(location.href===job.url,'Đã rời trang gửi quân.');
+    const {f,verify}=fillRaid(p,t);
+    await new Promise(r=>setTimeout(r,650));if(job!==run)return;
+    ready();verify();submit(f,false);return;
+   }
+   status.textContent=title+(job.stage==='review'?' · Kiểm tra lệnh':' · Chờ game xác nhận');
+   requireRaid(Date.now()-job.at<30000,'Quá 30 giây. Kiểm tra Binh trường trước khi gửi lại.');
+   const error=[...document.querySelectorAll('.error,.errorMessage,.messageError')].find(visible);
+   requireRaid(!error,error?.innerText||'Game báo lỗi.');
+   if(job.stage==='review'){
+    const forms=[...document.forms].filter(f=>visible(f)&&!f.querySelector('input[name=x]:not([type=hidden])')&&f.querySelector('#troopSendForm,#ok,[name=checksum],.troop_details,[name=troops]'));
+    if(!forms.length)return;
+    requireRaid(forms.length===1,'Có nhiều biểu mẫu xác nhận.');
+    confirmRaid(forms[0],p,t);submit(forms[0],true);return;
+   }
+   const success=raidSuccess();
+   if(!success)return;
+   job.notes.push('✓ '+title);log.textContent=job.notes.join('\n');
+   if(++job.index===job.rows.length)return finish('Đã gửi hết danh sách.');
+   job.due=delay();transition('wait');location.assign(job.url);
+  }catch(e){if(job===run)finish('Dừng · '+e.message)}
+  finally{busy=false}
+ }
+ start.onclick=()=>{
+  try{
+   ready();requireRaid(!rewardAuto.checked,'Tắt tự nhận thưởng trước.');
+   const rows=parseRaid(targets.value);
+   const losses=new Set(parseRaid(reports.value,true).filter(p=>p.lost).map(p=>p.id));
+   requireRaid(!rows.some(p=>losses.has(p.id)),'Có mục tiêu mất quân. Trinh sát lại và cập nhật báo cáo trước.');
+   requireRaid(rows.length&&origin(),'Nhập danh sách và mở làng có tọa độ.');
+   unique(document,'input[name=x]');
+   const url=new URL(location.href);
+   requireRaid(!/action=|confirm=|checksum=|token=/i.test(url.search),'Mở trang Gửi quân ban đầu.');
+   const t=unit.value;
+   if(!confirm('Tự gửi Cướp bóc một vòng từ làng '+village()+'?\n'+rows.map(p=>p.id+' · '+p.n+' '+types[t][0]).join('\n')+'\nĐã kiểm tra quân thủ, đồng minh và bảo hộ?'))return;
+   job={rows,t,index:0,due:delay(),url:url.href,notes:[]};transition('wait');controls();step();
+  }catch(e){status.textContent=e.message}
  };
- reports.oninput();
+ try{job=JSON.parse(sessionStorage.getItem(runKey))}catch{}
+ controls();if(job){panel.open=true;localStorage.setItem(key+'.open.'+panel.firstElementChild.textContent,'1')}
+ setInterval(step,1000);
 }
 for(const d of section.querySelectorAll(':scope > details')){
  const pref=key+'.open.'+d.firstElementChild.textContent;
