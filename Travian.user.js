@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.37
+// @version      1.1.38
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts8.x1.international.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
@@ -459,7 +459,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.37');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.38');
 const collapse=add(section,'button','−');
 collapse.type='button';collapse.title='Thu gọn hoặc mở bảng';collapse.style.float='right';
 add(ui,'style','section.compact > :not(b):not(button.foldControl){display:none!important}section.compact{width:190px}');
@@ -2564,8 +2564,8 @@ function portable(){
  ({id:popup?undefined:id,title,level,name,v,popup,kind,screen,field,rush,cropBlocked,chain,category,detail}))};
 }
 const syncPanel=add(section,'details');
-add(syncPanel,'summary','Đồng bộ OneDrive · 2 PC');
-const syncMsg=add(syncPanel,'div','Dừng tool rồi chọn cùng tệp JSON trong thư mục OneDrive trên hai máy.');
+add(syncPanel,'summary','Hàng chờ · JSON / OneDrive');
+const syncMsg=add(syncPanel,'div','Dừng tool trước khi lưu hoặc mở. Để đồng bộ hai máy, chọn cùng tệp trong OneDrive.');
 const receive=add(syncPanel,'button','Áp dụng danh sách');
 const syncList=add(syncPanel,'div');
 syncList.style.cssText='max-height:150px;overflow:auto;white-space:pre-line';
@@ -2625,15 +2625,15 @@ function queueDownload(data){
  a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
  a.hidden=true;
  a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
- syncMsg.textContent='Đã yêu cầu Edge tải '+a.download+'. Chọn thư mục OneDrive hoặc nhấn Ctrl+J rồi chuyển tệp vào OneDrive.';
+ syncMsg.textContent='Đã yêu cầu trình duyệt tải '+a.download+'. Chọn thư mục OneDrive hoặc nhấn Ctrl+J rồi chuyển tệp vào OneDrive.';
 }
-function exportQueue(download){
- return async()=>{
+async function exportQueue(){
+  resetImport();
   if(!valid()||s.run||!s.q.length)return syncError(Error('Dừng tool và kiểm tra hàng chờ.'));
   const data=portable();data.code=new Date().toLocaleString('vi-VN');
   try{
    const win=document.defaultView;
-   if(download||!win?.showSaveFilePicker)return queueDownload(data);
+   if(!win?.showSaveFilePicker)return queueDownload(data);
    const queueFile=queueFileName();
    const h=await win.showSaveFilePicker.call(win,{...picker,suggestedName:queueFile});
    if(!valid()||h.name!==queueFile)throw Error('Dùng đúng tên '+queueFile+' để tránh ghi nhầm.');
@@ -2643,23 +2643,20 @@ function exportQueue(download){
     checkOwner(old);
    }
    const w=await h.createWritable();await w.write(JSON.stringify(data));await w.close();
-   syncMsg.textContent='Đã lưu '+h.name+' · '+data.q.length+' mục · '+data.code+'. Chờ OneDrive đồng bộ.';
+   syncMsg.textContent='Đã lưu '+h.name+' · '+data.q.length+' mục · '+data.code+'.';
   }catch(e){
    if(e.name==='AbortError')return;
-   if(/illegal invocation/i.test(e.message))return queueDownload(data);
-   syncError(Error('Chưa lưu được. Bấm Tải JSON rồi chọn thư mục OneDrive. '+e.message));
+   if(e.name==='NotSupportedError'||/illegal invocation/i.test(e.message))return queueDownload(data);
+   syncError(Error('Chưa lưu được. '+e.message));
   }
- };
 }
-add(syncPanel,'button','Lưu vào OneDrive').onclick=exportQueue(false);
+add(syncPanel,'button','Lưu JSON').onclick=exportQueue;
 function chooseQueue(){
  resetImport();
  if(s.run||s.transfer)return syncError(Error('Dừng tool trước khi nhận.'));
- syncMsg.textContent='Chọn '+queueFileName()+' trong thư mục OneDrive.';
+ syncMsg.textContent='Chọn '+queueFileName()+' trên máy hoặc trong OneDrive.';
  fileInput.value='';fileInput.click();
 }
-add(syncPanel,'button','Nhận từ OneDrive').onclick=chooseQueue;
-add(syncPanel,'button','Tải JSON').onclick=exportQueue(true);
 add(syncPanel,'button','Mở JSON').onclick=chooseQueue;
 fileInput.onchange=async()=>{
  const f=fileInput.files[0];if(!f)return;
