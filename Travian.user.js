@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.44
+// @version      1.1.45
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts8.x1.international.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
@@ -459,7 +459,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.44');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.45');
 const collapse=add(section,'button','−');
 collapse.type='button';collapse.title='Thu gọn hoặc mở bảng';collapse.style.float='right';
 add(ui,'style','section.compact > :not(b):not(button.foldControl){display:none!important}section.compact{width:190px}');
@@ -1215,6 +1215,11 @@ function snapshot(){
  if(production.length===4&&production.every(Number.isFinite))s.production=production;
  save();
 }
+// Only a new building's own card describes its prerequisites.
+// Existing building pages also list unrelated research and training requirements.
+function isNewBuilding(j){
+ return j?.kind==='Xây mới'&&j.level===0;
+}
 function requirementRows(root){
  const needs=new Map();
  if(!root)return [];
@@ -1262,7 +1267,9 @@ function planQueue(input,targets=[],priority=false){
     if(only[g]&&s.tribe&&s.tribe!==only[g])throw Error(names[g]+' không thuộc bộ tộc đã chọn.');
     for(const [id,n] of rule?.needs||[])need(id,n,rush);
    }
-   for(const [id,n] of requested?.requires||[])if(id!==g)need(id,n,rush);
+   if(isNewBuilding(requested)){
+    for(const [id,n] of requested.requires||[])if(id!==g)need(id,n,rush);
+   }
    // Keep both stores ready before the first level-six field, including old queues.
    if(g>=1&&g<=4&&l>=5){
     need(10,2,rush);
@@ -1275,6 +1282,9 @@ function planQueue(input,targets=[],priority=false){
     if(c&&g!==11)need(11,c,rush);
    }
    let row=requested;
+   if(row?.requires&&!isNewBuilding(row)){
+    row={...row};delete row.requires;
+   }
    if(!row){
     const fresh=g>4&&l===0;
     if(fresh&&!t.seed&&![15,16].includes(g)){missing.add(names[g]+' cấp 1');break}
@@ -1562,7 +1572,6 @@ function enqueue(city){
   return say('Chưa đọc được tên và cấp. '+(matches.length?'Không ghép được với tiêu đề.':'Mở chi tiết mỏ hoặc công trình rồi thử lại.'));
  }
  if(s.run)return say('Dừng trước khi thêm mục.');
- j.requires=requirementRows(j.popup?popupRoot:one('#build'));
  if(s.q.some(x=>x.v!==j.v||!!x.popup!==!!j.popup))return say('Chỉ thêm cùng làng và cùng kiểu cửa sổ.');
  if((city||picked?.screen==='/village')&&j.name==='open')return say('Chưa đọc được tên nhà. Mở chi tiết một công trình đã xây.');
  j.kind=city?'Công trình':/^(tieu phu|mo |rung|ruong|bai khai thac|woodcutter|clay pit|iron mine|cropland)/.test(j.name)?'Mỏ':j.name==='open'?'Ô':'Công trình';
@@ -2003,7 +2012,7 @@ function tick(){
  if(c.level!==j.level)return stop('Cấp đã thay đổi.');
  const root=j.popup?popupRoot:one('.upgradeBuilding')||one('#build')||one('#contract');
  if(!root)return stop('Không tìm thấy khu vực nâng cấp.');
- if(j.popup&&j.field?.startsWith('aid:')&&!j.sent){
+ if(isNewBuilding(j)&&j.popup&&j.field?.startsWith('aid:')&&!j.sent&&siteCard(j.name)===root){
   const requirements=requirementRows(root);
   if(requirements.length){
    j.requires=requirements;
