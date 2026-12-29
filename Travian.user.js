@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.50
+// @version      1.1.51
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts8.x1.international.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
@@ -470,7 +470,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.50');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.51');
 const collapse=add(section,'button','−');
 collapse.type='button';collapse.title='Thu gọn hoặc mở bảng';collapse.style.float='right';
 add(ui,'style','section.compact > :not(b):not(button.foldControl){display:none!important}section.compact{width:190px}');
@@ -3644,6 +3644,37 @@ section.append(upgradePanel,strategy,tripPanel,rewardPanel,mapPanel,oasisPanel,s
   const okHidden=hidden.length===1&&['t'+t,'troop[t'+t+']'].includes(hidden[0].name)&&+hidden[0].value===p.n;
   requireRaid(!hidden.length||okHidden,'Dữ liệu ẩn khác lệnh '+p.n+' '+types[t][0]+'.');
   requireRaid(header||okHidden,'Không đọc được biểu tượng '+types[t][0]+' hoặc số quân ẩn.');
+  const name=heading.match(/(?:dang cuop|raiding)\s+(.+)$/)?.[1]||'';
+  return {home,id:p.id,name:raidName(name),seconds:table?raidSeconds(table):null};
+ }
+ function raidSeconds(table){
+  const m=norm(table).match(/\b(?:trong|in)\s*(\d{1,3}):([0-5]\d):([0-5]\d)\b/);
+  return m?+m[1]*3600+ +m[2]*60+ +m[3]:null;
+ }
+ function raidName(s){
+  return s.replace(/[`’]/g,"'").replace(/\s*\(?-?\d+\s*\|\s*-?\d+\)?$/,'').trim();
+ }
+ function outgoingMatch(p,t){
+  const proof=job.proof;
+  if(!proof||proof.id!==p.id||!proof.seconds||proof.home!==origin()?.join('|'))return false;
+  const elapsed=(Date.now()-job.at)/1000;
+  if(elapsed<0||elapsed>120)return false;
+  const hits=[...document.querySelectorAll('table')].filter(table=>{
+   if(!visible(table)||table.closest('form')?.querySelector('button#troopSendForm')||table.querySelector('table'))return false;
+   const head=norm(table.rows[0]?.cells[1]);
+   const target=head.match(/(?:^|\s)(?:cuop boc cua|cuop boc|raids|is raiding)\s+(.+)$/);
+   if(!target||/tro ve tu|returning from|tro lai tu/.test(head))return false;
+   const ids=xyOf(head);
+   if(ids.length?!ids.every(id=>id===p.id):!proof.name||raidName(target[1])!==proof.name)return false;
+   const row=[...table.rows].find(r=>/^(linh|quan linh|troops|units):?$/.test(norm(r.cells[0])));
+   if(!row||row.cells.length!==12)return false;
+   const icons=table.rows[row.rowIndex-1];
+   if(!icons?.cells[+t]?.querySelector('.u'+(base+Number(t)))||!xyOf(norm(icons.cells[0])).includes(proof.home))return false;
+   if(![...row.cells].slice(1).every((c,i)=>amount(norm(c))===(i+1===+t?p.n:0)))return false;
+   const remaining=raidSeconds(table);
+   return remaining!==null&&Math.abs(remaining+elapsed-proof.seconds)<=5;
+  });
+  return hits.length===1;
  }
  function raidSuccess(){return [...document.querySelectorAll('.success,.successMessage,.messageSuccess,.confirmation,[role=status]')].some(e=>visible(e)&&/da gui quan|quan da duoc gui|quan doi da duoc gui|troops (?:have been |were )?sent|troops successfully sent/.test(clean(e.innerText)))}
  async function step(){
@@ -3675,22 +3706,26 @@ section.append(upgradePanel,strategy,tripPanel,rewardPanel,mapPanel,oasisPanel,s
     ready();verify();submit(f,false);return;
    }
    status.textContent=title+(job.stage==='review'?' · Kiểm tra lệnh':' · Chờ game xác nhận');
-   requireRaid(Date.now()-job.at<30000,'Quá 30 giây. Kiểm tra Binh trường trước khi gửi lại.');
+   if(job.stage==='review')requireRaid(Date.now()-job.at<30000,'Quá 30 giây ở bước kiểm tra lệnh '+p.id+'.');
    const error=[...document.querySelectorAll('.error,.errorMessage,.messageError')].find(visible);
    requireRaid(!error,error?.innerText||'Game báo lỗi.');
    if(job.stage==='review'){
     const forms=[...document.forms].filter(f=>visible(f)&&!f.querySelector('input[name=x]:not([type=hidden])')&&f.querySelector('#troopSendForm,#ok,[name=checksum],.troop_details,[name=troops]'));
     if(!forms.length)return;
     requireRaid(forms.length===1,'Có nhiều biểu mẫu xác nhận.');
-    confirmRaid(forms[0],p,t);
+    job.proof=confirmRaid(forms[0],p,t);
     if(job.safe){
      const data=stored(intelKey,{});
      data[p.id].used=true;localStorage.setItem(intelKey,JSON.stringify(data));showIntel();
     }
     submit(forms[0],true);return;
    }
-   const success=raidSuccess();
-   if(!success)return;
+   const success=raidSuccess()||outgoingMatch(p,t);
+   if(!success){
+    requireRaid(Date.now()-job.at<30000,'Chưa xác minh được '+title+'. Kiểm tra Quân lính đang rời làng, tránh gửi trùng.');
+    return;
+   }
+   delete job.proof;
    job.notes.push('✓ '+title);log.textContent=job.notes.join('\n');
    if(++job.index===job.rows.length)return finish('Đã gửi hết danh sách.');
    job.due=delay();transition('wait');location.assign(job.url);
@@ -3732,7 +3767,7 @@ for(const d of section.querySelectorAll(':scope > details')){
 if(raidOnly){
  const raidPanel=section.querySelector('[data-raid-only]');
  if(raidPanel){
-  section.firstElementChild.textContent=server+' · Raid · 1.1.50';
+  section.firstElementChild.textContent=server+' · Raid · 1.1.51';
   for(const child of section.children)if(child!==section.firstElementChild&&child!==collapse&&child!==raidPanel)child.style.setProperty('display','none','important');
   raidPanel.open=true;
  }
