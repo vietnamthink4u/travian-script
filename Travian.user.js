@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.45
+// @version      1.1.46
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts8.x1.international.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
@@ -459,7 +459,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.45');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.46');
 const collapse=add(section,'button','−');
 collapse.type='button';collapse.title='Thu gọn hoặc mở bảng';collapse.style.float='right';
 add(ui,'style','section.compact > :not(b):not(button.foldControl){display:none!important}section.compact{width:190px}');
@@ -3237,7 +3237,7 @@ section.append(upgradePanel,strategy,tripPanel,rewardPanel,mapPanel,oasisPanel,s
  const gaul=race===3,base=gaul?20:10,spySlot=gaul?3:4;
  add(panel,'div',gaul?'Gauls':'Teutons');
  const help=add(panel,'details');add(help,'summary','Cách raid lần đầu');
- add(help,'div','1. Mở Binh trường → Gửi lính với biểu mẫu trống. Nhập X|Y và số quân vào Danh sách gửi.');
+ add(help,'div','1. Mở Binh trường → Gửi lính với biểu mẫu trống hoặc đã điền đúng dòng đầu. Nhập X|Y và số quân vào Danh sách gửi.');
  add(help,'div','2. Bấm Điền do thám để điền số trinh sát theo dòng đầu. Kiểm tra rồi tự gửi trong game.');
  add(help,'div','3. Mở báo cáo → Đọc báo cáo đang mở. Kiểm tra quân thủ, bẫy và đồng minh.');
  add(help,'div','4. Mở lại Gửi lính, chọn quân và số lượng. Điền dòng đầu để kiểm tra thủ công. Raid theo báo cáo sẽ tự gửi sau khi bạn xác nhận. Tự gửi danh sách không lọc theo báo cáo đã đọc.');
@@ -3366,14 +3366,18 @@ section.append(upgradePanel,strategy,tripPanel,rewardPanel,mapPanel,oasisPanel,s
   const raid=raidChoice(f);
   const warning='Chưa xác minh được Cướp bóc. Hãy chọn thủ công và kiểm tra trước khi gửi.';
   const others=()=>[...f.querySelectorAll(troopInputs)].some(i=>i!==u&&/^(t\d+|troop\[t\d+\]|hero)$/.test(i.name)&&(['checkbox','radio'].includes(i.type)?i.checked:+i.value>0));
-  requireRaid(!others()&&!+u.value&&!f.querySelector('[name=dname]')?.value.trim()&&[x,y].every((i,j)=>!i.value||+i.value===[p.x,p.y][j]),'Hãy mở biểu mẫu trống.');
+  const named=()=>!!f.querySelector('[name=dname]')?.value.trim();
+  requireRaid(!others(),'Có thêm quân khác hoặc tướng. Kiểm tra lại Gửi lính.');
+  requireRaid(!named(),'Hãy xóa tên làng để gửi theo tọa độ.');
+  requireRaid([x,y].every((i,j)=>!i.value||+i.value===[p.x,p.y][j]),'Tọa độ đang điền khác '+p.id+'.');
+  requireRaid(!u.value||+u.value===0||+u.value===p.n,'Số quân đang điền khác '+p.n+'.');
   const max=u.getAttribute('max')||u.dataset.max;
   requireRaid(!max||+max>=p.n,'Không đủ quân.');
   if(raid&&!raid.ok())raid.pick();
   requireRaid(manualOnly||raid?.ok(),warning);
   const values=[[x,p.x],[y,p.y],[u,p.n]];
-  for(const [el,v] of values){el.value=v;for(const ev of ['input','change'])el.dispatchEvent(new Event(ev,{bubbles:true}))}
-  const verify=()=>requireRaid((manualOnly||raid?.ok())&&!others()&&values.every(([i,v])=>i.isConnected&&i.value===String(v)&&i.checkValidity()),'Biểu mẫu thay đổi.');
+  for(const [el,v] of values){if(el.value===String(v))continue;el.value=v;for(const ev of ['input','change'])el.dispatchEvent(new Event(ev,{bubbles:true}))}
+  const verify=()=>requireRaid((manualOnly||raid?.ok())&&!others()&&!named()&&values.every(([i,v])=>i.isConnected&&i.value===String(v)&&i.checkValidity()),'Biểu mẫu thay đổi.');
   verify();return {f,verify,selected:raid?.ok()};
  }
  function manual(spy){
@@ -3555,7 +3559,9 @@ section.append(upgradePanel,strategy,tripPanel,rewardPanel,mapPanel,oasisPanel,s
   job.stage=stage;job.at=Date.now();write();
  }
  function submit(f,final){
-  const btn=unique(f,'button[type=submit],input[type=submit],button#ok,button#troopSendForm');
+  const buttons=[...f.querySelectorAll('button,input[type=submit],input[type=button]')].filter(visible);
+  const sendButtons=buttons.filter(b=>/^(gui|gui linh|gui quan|send|send troops|xac nhan|confirm)$/.test(clean(b.innerText||b.value)));
+  const btn=sendButtons.length===1?sendButtons[0]:unique(f,'button[type=submit],input[type=submit],button#ok,button#troopSendForm');
   requireRaid(!btn.closest('.gold,.premium,[data-cost]')&&!btn.querySelector('.gold,.price')&&!/gold|vang|mua|buy/.test(clean(btn.innerText||btn.value)),'Nút gửi không rõ.');
   requireRaid(new URL(f.action,location.href).origin===location.origin,'Sai máy chủ.');
   transition(final?'sent':'review');btn.click();
