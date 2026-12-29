@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.49
+// @version      1.1.50
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts8.x1.international.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
@@ -263,13 +263,24 @@ function boot(attempt=0,previousName=""){
 boot();
 function launch(account,home,wasLogin){
 const key=queueKey(account,home);
+const raidTabKey='travian.raidTab50';
+const ticket=location.hash.match(/^#raid-([a-f0-9-]{36})$/i);
+if(ticket){
+ const token=raidTabKey+'.'+ticket[1];
+ if(localStorage.getItem(token)!==key||sessionStorage.getItem(key))return notice('Không mở được tab Raid riêng. Mở lại từ đúng làng.');
+ localStorage.removeItem(token);
+ sessionStorage.setItem(raidTabKey,key);
+ history.replaceState(history.state,'',location.pathname+location.search);
+}
+const raidOnly=sessionStorage.getItem(raidTabKey)===key;
+if(sessionStorage.getItem(raidTabKey)&&!raidOnly)return notice('Tab Raid đã đổi làng hoặc tài khoản. Đóng tab và mở lại từ làng gốc.');
 const valid=()=>localStorage.getItem(pinKey)===account&&uid()===account&&did()===home&&!loginPage();
 
 
 let s={q:[]},warning='';
 try{
  const backup=key+'.lobby';
- if(!wasLogin&&valid()&&typeof GM_getValue==='function'){
+ if(!raidOnly&&!wasLogin&&valid()&&typeof GM_getValue==='function'){
   const requested=Number(GM_getValue(lobbyKey(server),0));
   const copy=JSON.parse(localStorage.getItem(backup)||'null');
   if(copy&&sessionStorage.getItem(key))localStorage.removeItem(backup);
@@ -279,7 +290,7 @@ try{
   }
  }
  window.addEventListener('pagehide',()=>{
-  if(wasLogin||profilePin()!==account)return;
+  if(raidOnly||wasLogin||profilePin()!==account)return;
   const data=sessionStorage.getItem(key);
   if(data&&(s.run||s.explore||s.tripAuto))localStorage.setItem(backup,JSON.stringify({at:Date.now(),data}));
   else localStorage.removeItem(backup);
@@ -459,7 +470,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.49');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.50');
 const collapse=add(section,'button','−');
 collapse.type='button';collapse.title='Thu gọn hoặc mở bảng';collapse.style.float='right';
 add(ui,'style','section.compact > :not(b):not(button.foldControl){display:none!important}section.compact{width:190px}');
@@ -2452,6 +2463,7 @@ new MutationObserver(records=>{
  if(loginWaiting||records.some(r=>[...r.addedNodes].some(n=>n.nodeType===1&&(n.matches('input[type=password]')||n.querySelector('input[type=password]')))))loginGuard();
 }).observe(document.body,{childList:true,subtree:true});
 function resumeQueue(){
+ if(raidOnly)return;
  if(loginGuard())return;
  if(!s.parallelMode){
   if(s.explore){s.tripAuto=!s.tripOnce;s.run=false;if(s.tripAt&&!s.tripReturn)s.explore=false}
@@ -3218,6 +3230,20 @@ section.append(upgradePanel,strategy,tripPanel,rewardPanel,mapPanel,oasisPanel,s
  const panel=add(section,'details');
  strategy.after(panel);
  add(panel,'summary','Raid');
+ if(raidOnly){
+  panel.dataset.raidOnly='1';
+  add(panel,'div','Tab Raid riêng · Dừng raid tại đây. Giữ tab gốc mở để tiếp tục nâng cấp.');
+ }else{
+  const parallel=add(panel,'button','Mở Raid song song');
+  parallel.onclick=()=>{
+   if(!valid()||raidActive())return say('Kiểm tra làng và kết thúc lượt Raid hiện tại trước.');
+   const id=crypto.randomUUID(),token=raidTabKey+'.'+id;
+   localStorage.setItem(token,key);
+   setTimeout(()=>localStorage.removeItem(token),120000);
+   window.open('/building?id=16&tt=2#raid-'+id,'_blank','noopener');
+   say('Giữ tab này để nâng cấp. Chỉ chạy một danh sách trong tab Raid riêng. Nếu không thấy tab mới, kiểm tra quyền mở cửa sổ.');
+  };
+ }
  function detectRace(){
   const f=document.querySelector('input[name=x]')?.form;
   if(f)for(const n of [1,2,3,6]){
@@ -3331,7 +3357,7 @@ section.append(upgradePanel,strategy,tripPanel,rewardPanel,mapPanel,oasisPanel,s
  }
  function ready(){
   requireRaid(valid(),'Không xác minh được tài khoản hoặc làng xuất quân. Mở lại Binh trường của làng này.');
-  requireRaid(!s.run,'Lịch nâng cấp đang chạy. Bấm Dừng trước khi raid.');
+  requireRaid(!s.run,'Lịch xây đang chạy. Bấm Mở Raid song song rồi gửi ở tab mới.');
   requireRaid(!s.explore,'Tướng đang được kiểm tra. Chờ hoàn tất hoặc bấm Dừng thám hiểm.');
   requireRaid(!s.transfer,'Đang chuyển tài nguyên. Chờ hoàn tất trước khi raid.');
   requireRaid(!s.scanning,'Đang phân tích làng xuất quân. Chờ phân tích xong.');
@@ -3621,7 +3647,7 @@ section.append(upgradePanel,strategy,tripPanel,rewardPanel,mapPanel,oasisPanel,s
  }
  function raidSuccess(){return [...document.querySelectorAll('.success,.successMessage,.messageSuccess,.confirmation,[role=status]')].some(e=>visible(e)&&/da gui quan|quan da duoc gui|quan doi da duoc gui|troops (?:have been |were )?sent|troops successfully sent/.test(clean(e.innerText)))}
  async function step(){
-  if(!job||busy||document.hidden)return;
+  if(!job||busy||(!raidOnly&&document.hidden))return;
   busy=true;
   const run=job;
   try{
@@ -3702,6 +3728,14 @@ for(const d of section.querySelectorAll(':scope > details')){
  const pref=key+'.open.'+d.firstElementChild.textContent;
  d.open=localStorage.getItem(pref)==='1'||(d===upgradePanel&&localStorage.getItem(pref)===null);
  d.ontoggle=()=>localStorage.setItem(pref,d.open?'1':'0');
+}
+if(raidOnly){
+ const raidPanel=section.querySelector('[data-raid-only]');
+ if(raidPanel){
+  section.firstElementChild.textContent=server+' · Raid · 1.1.50';
+  for(const child of section.children)if(child!==section.firstElementChild&&child!==collapse&&child!==raidPanel)child.style.setProperty('display','none','important');
+  raidPanel.open=true;
+ }
 }
 debugBox.addEventListener('toggle',()=>{if(debugBox.open)settings.open=true});
 let rechecking=false;
@@ -3785,7 +3819,7 @@ setTimeout(()=>{
  }
  snapshot();captureTrainingCost();analyze();
 },1100);
-if(!wasLogin&&s.scanning)setTimeout(()=>scanStep(),150);
+if(!raidOnly&&!wasLogin&&s.scanning)setTimeout(()=>scanStep(),150);
 save();
 if(wasLogin){section.querySelector('ol').hidden=true;loginGuard()}
 else{
