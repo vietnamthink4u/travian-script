@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.43
+// @version      1.1.44
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts8.x1.international.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
@@ -459,7 +459,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.43');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.44');
 const collapse=add(section,'button','−');
 collapse.type='button';collapse.title='Thu gọn hoặc mở bảng';collapse.style.float='right';
 add(ui,'style','section.compact > :not(b):not(button.foldControl){display:none!important}section.compact{width:190px}');
@@ -3323,27 +3323,55 @@ section.append(upgradePanel,strategy,tripPanel,rewardPanel,mapPanel,oasisPanel,s
   requireRaid(valid()&&!s.run&&!s.explore&&!s.transfer&&!s.scanning&&!checkingRewards&&!s.tripAuto,'Dừng lịch, thám hiểm và kiểm tra làng trước.');
  }
  const troopInputs='input[name^="troop["],input[name^="t"],input[name=hero]';
- function fillRaid(p,t){
+ function raidChoice(f){
+  const choices=[];
+  for(const e of f.querySelectorAll('input[type=radio],select:not([multiple]) option,[role=radio],button[type=button][aria-pressed]')){
+   const select=e.closest('select'),control=select||e;
+   if(control.matches(':disabled')||e.matches(':disabled')||control.closest('[inert],[aria-disabled=true]'))continue;
+   const radio=e.matches('input[type=radio]');
+   const labels=[...(e.labels||[])].filter(l=>f.contains(l));
+   const texts=[e.getAttribute('aria-label'),e.title,...labels.map(l=>l.textContent)];
+   if(!radio)texts.push(e.textContent);
+   else if(e.nextElementSibling?.matches('span,label')&&!e.nextElementSibling.querySelector('input')&&(!e.nextElementSibling.htmlFor||e.nextElementSibling.control===e))texts.push(e.nextElementSibling.textContent);
+   const names=texts.map(clean).filter(Boolean);
+   if(names.some(n=>/vien tro|ho tro|reinforc|tan cong thuong|normal attack|attack normal/.test(n)))continue;
+   const labelled=names.some(n=>/^(?:(?:tan cong|attack)\s*[:(–—-]?\s*)?(?:cuop boc|raid)\)?$/.test(n));
+   const coded=control.name==='c'&&e.value==='4';
+   if(!labelled&&!coded)continue;
+   if(control.name==='c'&&!['4','raid'].includes(e.value)&&!(labelled&&e.value==='on'))continue;
+   if(!visible(control)&&!(radio&&(labels.some(visible)||coded||labelled)))continue;
+   if(select){
+    choices.push({pick(){select.value=e.value;for(const type of ['input','change'])select.dispatchEvent(new Event(type,{bubbles:true}))},ok:()=>e.isConnected&&e.selected});
+   }else{
+    if(!radio&&(!e.matches('button[type=button],div,span,li')||e.closest('a,button:not([type=button])')||e.querySelector('input,button')))continue;
+    choices.push({pick:()=>e.click(),ok:()=>e.isConnected&&(radio?e.checked:e.getAttribute(e.hasAttribute('aria-pressed')?'aria-pressed':'aria-checked')==='true')});
+   }
+  }
+  return choices.length===1?choices[0]:null;
+ }
+ function fillRaid(p,t,manualOnly=false){
   ready();
   const f=unique(document,'input[name=x]').form;
   requireRaid(f&&f.querySelector('.u'+(base+1))&&f.querySelector('.u'+(base+4)),'Chưa xác minh được biểu mẫu đúng bộ tộc.');
   const x=unique(f,'input[name=x]'),y=unique(f,'input[name=y]'),u=unique(f,'input[name=t'+t+'],input[name="troop[t'+t+']"]');
-  const raid=unique(f,'input[type=radio][name=c][value="4"]');
+  const raid=raidChoice(f);
+  const warning='Chưa xác minh được Cướp bóc. Hãy chọn thủ công và kiểm tra trước khi gửi.';
   const others=()=>[...f.querySelectorAll(troopInputs)].some(i=>i!==u&&/^(t\d+|troop\[t\d+\]|hero)$/.test(i.name)&&(['checkbox','radio'].includes(i.type)?i.checked:+i.value>0));
   requireRaid(!others()&&!+u.value&&!f.querySelector('[name=dname]')?.value.trim()&&[x,y].every((i,j)=>!i.value||+i.value===[p.x,p.y][j]),'Hãy mở biểu mẫu trống.');
   const max=u.getAttribute('max')||u.dataset.max;
   requireRaid(!max||+max>=p.n,'Không đủ quân.');
-  raid.click();
+  if(raid&&!raid.ok())raid.pick();
+  requireRaid(manualOnly||raid?.ok(),warning);
   const values=[[x,p.x],[y,p.y],[u,p.n]];
   for(const [el,v] of values){el.value=v;for(const ev of ['input','change'])el.dispatchEvent(new Event(ev,{bubbles:true}))}
-  const verify=()=>requireRaid(raid.checked&&!others()&&values.every(([i,v])=>i.isConnected&&i.value===String(v)&&i.checkValidity()),'Biểu mẫu thay đổi.');
-  verify();return {f,verify};
+  const verify=()=>requireRaid((manualOnly||raid?.ok())&&!others()&&values.every(([i,v])=>i.isConnected&&i.value===String(v)&&i.checkValidity()),'Biểu mẫu thay đổi.');
+  verify();return {f,verify,selected:raid?.ok()};
  }
  function manual(spy){
   try{
    const p=parseRaid(targets.value)[0];requireRaid(p,'Nhập tọa độ trước.');
-   fillRaid(p,spy?spySlot:unit.value);
-   status.textContent='Đã điền '+p.n+' '+(spy?'Do thám':types[unit.value][0])+' → '+p.id+'. Chưa gửi.';
+   const {selected}=fillRaid(p,spy?spySlot:unit.value,true);
+   status.textContent='Đã điền '+p.n+' '+(spy?'Do thám':types[unit.value][0])+' → '+p.id+'. Chưa gửi. '+(selected?'Đã chọn Cướp bóc.':'Bạn cần tự chọn Cướp bóc trước khi gửi.');
   }catch(e){status.textContent=e.message}
  }
  fillBtn.onclick=()=>manual(false);scout.onclick=()=>manual(true);
