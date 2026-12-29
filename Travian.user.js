@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.47
+// @version      1.1.48
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts8.x1.international.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
@@ -459,7 +459,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.47');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.48');
 const collapse=add(section,'button','−');
 collapse.type='button';collapse.title='Thu gọn hoặc mở bảng';collapse.style.float='right';
 add(ui,'style','section.compact > :not(b):not(button.foldControl){display:none!important}section.compact{width:190px}');
@@ -1799,7 +1799,7 @@ for(const [label,fast] of [['Chơi',false],['Chơi ngay',true]]){
  });
  el('section').lastElementChild.dataset.run='1';
 }
-let cancelRaid=()=>{};
+let cancelRaid=()=>{},raidActive=()=>false;
 button('Dừng',()=>{cancelRaid();stopRewards();delete s.startAfterTrip;stop('Đã dừng. Lệnh đã gửi vẫn có hiệu lực.')});
 
 function cancelStep(){
@@ -2342,6 +2342,7 @@ function armTrip(){
 }
 function beginTrip(){
  if(s.explore||(!s.tripAuto&&!s.tripPending)||!valid())return;
+ if(raidActive()){tripTimer=setTimeout(beginTrip,5000);return}
  if(opening||s.scanning||s.transfer||Date.now()-s.afterBuild?.at<5000||Date.now()-s.resume?.at<15000||current()||newSite()||
     document.querySelector('dialog[open],[role=dialog]:not([hidden])')){
   s.tripPending=true;save();tripTimer=setTimeout(beginTrip,5000);return;
@@ -3093,7 +3094,7 @@ function rewardArea(){
  return d.matches(rewardRoots)||d.querySelector(rewardRoots)||title&&/^(tong quat nhiem vu|nhiem vu|phan thuong nhiem vu|daily quests?|quests?|task overview|tasks?|daily rewards?)\b/.test(rewardText(title))?d:false;
 }
 function rewardReady(){
- return valid()&&!wasLogin&&!document.hidden&&!opening&&!s.scanning&&!s.transfer&&!s.resume&&!s.explore&&!s.tripPending&&
+ return !raidActive()&&valid()&&!wasLogin&&!document.hidden&&!opening&&!s.scanning&&!s.transfer&&!s.resume&&!s.explore&&!s.tripPending&&
   (!s.tripAuto||s.tripAt>Date.now()+60000)&&(!s.run||s.buildWake>Date.now()+60000);
 }
 async function checkRewards(manual=false){
@@ -3250,7 +3251,7 @@ section.append(upgradePanel,strategy,tripPanel,rewardPanel,mapPanel,oasisPanel,s
  add(panel,'div','Danh sách gửi · mỗi dòng X|Y hoặc X|Y số_quân. Số riêng thay số mặc định.');
  const targets=add(panel,'textarea');targets.placeholder='12|-8\n15|6 10';targets.setAttribute('aria-label','Danh sách gửi');
  const preview=add(panel,'div');
- add(panel,'small','Mở Binh trường → Gửi quân. Chỉ nhập mục tiêu đã kiểm tra. Tự gửi một vòng, chờ ngẫu nhiên 2–200 giây mỗi lượt.');
+ add(panel,'small','Mở Binh trường → Gửi quân. Chỉ nhập mục tiêu đã kiểm tra. Tự gửi một vòng, chờ ngẫu nhiên 2–200 giây mỗi lượt. Thám hiểm và nhận thưởng tự động sẽ chờ hết lượt raid.');
  add(panel,'br');
  const fillBtn=add(panel,'button','Điền dòng đầu'),scout=add(panel,'button','Điền do thám');
  const start=add(panel,'button','Tự gửi danh sách'),halt=add(panel,'button','Dừng raid');
@@ -3329,7 +3330,12 @@ section.append(upgradePanel,strategy,tripPanel,rewardPanel,mapPanel,oasisPanel,s
   return els[0];
  }
  function ready(){
-  requireRaid(valid()&&!s.run&&!s.explore&&!s.transfer&&!s.scanning&&!checkingRewards&&!s.tripAuto,'Dừng lịch, thám hiểm và kiểm tra làng trước.');
+  requireRaid(valid(),'Không xác minh được tài khoản hoặc làng xuất quân. Mở lại Binh trường của làng này.');
+  requireRaid(!s.run,'Lịch nâng cấp đang chạy. Bấm Dừng trước khi raid.');
+  requireRaid(!s.explore,'Tướng đang được kiểm tra. Chờ hoàn tất hoặc bấm Dừng thám hiểm.');
+  requireRaid(!s.transfer,'Đang chuyển tài nguyên. Chờ hoàn tất trước khi raid.');
+  requireRaid(!s.scanning,'Đang phân tích làng xuất quân. Chờ phân tích xong.');
+  requireRaid(!checkingRewards,'Đang kiểm tra thưởng nhiệm vụ. Chờ hoàn tất trước khi raid.');
  }
  const troopInputs='input[name^="troop["],input[name^="t"],input[name=hero]';
  function raidChoice(f){
@@ -3553,6 +3559,7 @@ section.append(upgradePanel,strategy,tripPanel,rewardPanel,mapPanel,oasisPanel,s
   job=null;sessionStorage.removeItem(runKey);controls();status.textContent=msg;
  }
  halt.onclick=()=>finish('Đã dừng. Lệnh đã gửi vẫn có hiệu lực.');
+ raidActive=()=>!!job;
  cancelRaid=()=>{if(job)halt.onclick()};
  const delay=()=>Date.now()+1000*(2+Math.floor(Math.random()*199));
  function transition(stage){
@@ -3657,7 +3664,7 @@ section.append(upgradePanel,strategy,tripPanel,rewardPanel,mapPanel,oasisPanel,s
  }
  function launchRaids(safe){
   try{
-   ready();requireRaid(!rewardAuto.checked,'Tắt tự nhận thưởng trước.');
+   ready();
    let rows=parseRaid(targets.value);
    if(safe){
     const data=stored(intelKey,{});
