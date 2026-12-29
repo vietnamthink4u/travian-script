@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.48
+// @version      1.1.49
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts8.x1.international.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
@@ -459,7 +459,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.48');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.49');
 const collapse=add(section,'button','−');
 collapse.type='button';collapse.title='Thu gọn hoặc mở bảng';collapse.style.float='right';
 add(ui,'style','section.compact > :not(b):not(button.foldControl){display:none!important}section.compact{width:190px}');
@@ -3579,7 +3579,13 @@ section.append(upgradePanel,strategy,tripPanel,rewardPanel,mapPanel,oasisPanel,s
   const text=norm(f);
   const matches=(name,v)=>f.querySelector('[name="'+name+'"]')?.value===String(v);
   const icon=f.querySelector('.u'+(base+Number(t)));
-  const header=icon?.closest('tr'),row=header?.nextElementSibling;
+  const header=icon?.closest('tr');
+  // table.rows spans thead and tbody, unlike nextElementSibling.
+  const table=header?.closest('table');
+  const rows=table?[...table.rows].slice(header.rowIndex+1).filter(visible):[];
+  const troopLines=rows.filter(r=>/^(quan linh|linh|troops|units):?$/.test(norm(r.cells[0])));
+  requireRaid(troopLines.length<=1,'Có nhiều dòng quân lính. Kiểm tra lại lệnh.');
+  const row=troopLines[0]||rows[0];
   const prefix=document.createRange();
   prefix.selectNodeContents(f);
   if(header)prefix.setEndBefore(header.closest('table'));
@@ -3597,18 +3603,21 @@ section.append(upgradePanel,strategy,tripPanel,rewardPanel,mapPanel,oasisPanel,s
   const heading=norm(header?.closest('table')?.rows[header.rowIndex-1]);
   const raid=matches('c',4)||/\b(cuop boc|raid)\b/.test(text)||/\b(dang cuop|raiding)\b/.test(heading);
   requireRaid(raid&&!/vien tro|tiep vien|reinforcement|normal attack|tan cong:? (binh )?thuong|dang tan cong/.test(text)&&![...f.querySelectorAll('[name=c]')].some(i=>i.value!=='4'),'Không xác minh được Cướp bóc.');
-  const amounts=[];
-  if(row){
-   for(const cell of header.cells){
-    if(cell.cellIndex===0&&!cell.contains(icon)&&!cell.querySelector('.unit,[class*="u1"],[class*="u2"]'))continue;
-    const n=row.cells[cell.cellIndex]?.textContent.trim().replace(/[.,\s]/g,'');
-    if(n&&n!=='0'&&n!=='-')amounts.push([cell.contains(icon),Number(n)]);
+  if(!header)requireRaid(![...f.querySelectorAll('tr')].some(r=>visible(r)&&/^(quan linh|linh|troops|units):?$/.test(norm(r.cells[0]))),'Không thấy cột '+types[t][0]+' ở bảng xác nhận.');
+  if(header){
+   requireRaid(row&&row.cells.length===header.cells.length,'Không ghép được dòng Quân lính với biểu tượng quân.');
+   const slot=icon.closest('td,th')?.cellIndex;
+   requireRaid(slot>0&&slot===Number(t)&&header.cells.length===12,'Không khớp cột '+types[t][0]+'.');
+   for(const cell of [...row.cells].slice(1)){
+    const raw=norm(cell),n=raw==='-'?0:amount(raw);
+    const expected=cell.cellIndex===slot?p.n:0;
+    requireRaid(Number.isSafeInteger(n)&&n===expected,'Cột quân '+cell.cellIndex+' cần '+expected+', đọc được '+(raw||'ô trống')+'.');
    }
   }
   const hidden=[...f.querySelectorAll(troopInputs)].filter(i=>/^(t\d+|troop\[t\d+\]|hero)$/.test(i.name)&&+i.value>0);
   const okHidden=hidden.length===1&&['t'+t,'troop[t'+t+']'].includes(hidden[0].name)&&+hidden[0].value===p.n;
-  const okTable=amounts.length===1&&amounts[0][0]&&amounts[0][1]===p.n;
-  requireRaid((okTable||okHidden)&&(!hidden.length||okHidden)&&(!row||okTable),'Chưa xác minh đúng loại và số quân.');
+  requireRaid(!hidden.length||okHidden,'Dữ liệu ẩn khác lệnh '+p.n+' '+types[t][0]+'.');
+  requireRaid(header||okHidden,'Không đọc được biểu tượng '+types[t][0]+' hoặc số quân ẩn.');
  }
  function raidSuccess(){return [...document.querySelectorAll('.success,.successMessage,.messageSuccess,.confirmation,[role=status]')].some(e=>visible(e)&&/da gui quan|quan da duoc gui|quan doi da duoc gui|troops (?:have been |were )?sent|troops successfully sent/.test(clean(e.innerText)))}
  async function step(){
