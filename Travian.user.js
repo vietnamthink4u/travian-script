@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.42
+// @version      1.1.43
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts8.x1.international.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
@@ -459,7 +459,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.42');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.43');
 const collapse=add(section,'button','−');
 collapse.type='button';collapse.title='Thu gọn hoặc mở bảng';collapse.style.float='right';
 add(ui,'style','section.compact > :not(b):not(button.foldControl){display:none!important}section.compact{width:190px}');
@@ -2818,8 +2818,9 @@ function setupOasisFinder(){
   return input;
  });
  const range=add(line,'select');range.setAttribute('aria-label','Phạm vi ốc đảo');
- for(const n of [50,100,150])add(range,'option','±'+n+' ô').value=n;
+ for(const n of [10,20,50,100,150])add(range,'option','±'+n+' ô').value=n;
  const here=add(panel,'button','Tọa độ làng'),go=add(panel,'button','Tìm ốc đảo'),stop=add(panel,'button','Dừng tìm');
+ const direct=add(panel,'button','Kiểm tra ô X|Y');
  const note=add(panel,'div'),total=add(panel,'small'),list=add(panel,'div');
  list.style.cssText='max-height:220px;overflow:auto';
  let task,rows=[],origin='';
@@ -2843,7 +2844,8 @@ function setupOasisFinder(){
  };
  if(!wasLogin)here.click();
  function species(v){
-  const name=clean(v);
+  const name=clean(v).replace(/[_-]/g,' ');
+  if(['boar','boars','wildboar','lon rung','heo rung'].includes(name))return 35;
   const id=name.match(/^(?:u|unit|t)?(3[1-9]|40)$/);
   if(id)return +id[1];
   const i=animals.findIndex((a,i)=>[clean(a),english[i],english[i]+'s',i===5?'wolves':null,i===4?'heo rung':null].includes(name));
@@ -2858,13 +2860,17 @@ function setupOasisFinder(){
    if(!/^\d+$/.test(v))return;
    known=true;if(+v)units[id]=+v;
   }
-  const sources=[data,data?.data,data?.response,data?.tile,data?.oasis,data?.data?.tile,data?.data?.oasis];
+  const sources=[data];
   for(const obj of sources){
-   const troops=obj?.animals??obj?.troops??obj?.units;
-   if(!troops||typeof troops!=='object')continue;
-   if(!summary&&!Object.keys(troops).length)known=true;
-   for(const [k,u] of Object.entries(troops)){
-    record(species(u?.unitId??u?.id??u?.type??u?.name??k),u?.amount??u?.count??u?.quantity??u);
+   if(!obj||typeof obj!=='object')continue;
+   for(const k of ['data','response','tile','oasis','tileDetails','details','mapTile','troops','animals','units','nature']){
+    const child=obj[k];
+    if(child&&sources.length<64&&!sources.includes(child))sources.push(child);
+   }
+   for(const [k,u] of Object.entries(obj)){
+    if(!u||(!Array.isArray(obj)&&!species(k)&&!u?.unitId&&!u?.unitType))continue;
+    const id=[u?.unitId,u?.unitType,u?.unit?.id,u?.unit,u?.type,u?.name,u?.id,Array.isArray(obj)?null:k].map(species).find(Boolean);
+    record(id,u?.amount??u?.count??u?.quantity??u?.number??u?.value??u);
    }
   }
   const html=sources.flatMap(v=>typeof v==='string'?[v]:[v?.html,v?.text,v?.content,v?.tooltip]).filter(v=>typeof v==='string').join(' ');
@@ -2872,11 +2878,11 @@ function setupOasisFinder(){
    const tpl=document.createElement('template');tpl.innerHTML=html;
    const root=tpl.content;
    for(const icon of root.querySelectorAll('img,i,.unit,[data-unit-id]')){
-    const id=species(icon.dataset.unitId||icon.className.match(/\bu(?:3[1-9]|40)\b/)?.[0]||icon.title||icon.alt);
+    const id=species(icon.dataset.unitId||String(icon.className).match(/\bu(?:3[1-9]|40)\b/)?.[0]||icon.title||icon.alt);
     if(!id)continue;
     const row=icon.closest('tr,li,.troop,.unitRow')||icon.parentElement;
     const cell=row?.querySelector('.val,.value,.num,.amount,.count,.unitCount,[data-count]')||icon.closest('td')?.nextElementSibling||icon.nextElementSibling;
-    record(id,cell?.dataset.count??cell?.textContent);
+    record(id,cell?.dataset.count??cell?.textContent??row?.textContent?.match(/\d+/)?.[0]);
    }
    const words=clean(root.textContent);
    const spaced=clean(html.replace(/<[^>]*>/g,' ').replace(/&nbsp;/gi,' '));
@@ -2888,17 +2894,20 @@ function setupOasisFinder(){
   return known?units:null;
  }
  stop.onclick=()=>task?.abort();
- go.onclick=async()=>{
+ direct.onclick=()=>scan(true);
+ go.onclick=()=>scan(false);
+ async function scan(single){
   if(task)return;
-  const [x,y]=coords.map(e=>e.valueAsNumber),r=+range.value;
+  const [x,y]=coords.map(e=>e.valueAsNumber),r=single?0:+range.value;
   if(![x,y].every(v=>Number.isInteger(v)&&Math.abs(v)<=200)){note.textContent='Nhập tọa độ nguyên từ -200 đến 200.';return}
   if(!valid()){note.textContent='Kiểm tra tài khoản và làng.';return}
   task=new AbortController();const signal=task.signal;
-  for(const e of [go,here,range,...coords])e.disabled=true;
+  for(const e of [go,direct,here,range,...coords])e.disabled=true;
   stop.disabled=false;rows=[];origin='Tâm ('+x+'|'+y+') ±'+r;draw();
   const wrap=v=>((v+200)%401+401)%401-200;
   const seen=new Set(),oases=new Map(),points=[];
   let requests=0,unknown=0,checked=0;
+  try{
   // Read the visible tile popup even if the map API omits animal counts.
   for(const title of document.querySelectorAll('h1,h2,h3,h4,strong,b,div,span')){
    if(section.contains(title)||!title.getClientRects().length||title.childElementCount>4)continue;
@@ -2922,7 +2931,23 @@ function setupOasisFinder(){
    if(!res.ok)throw Error(path+' · HTTP '+res.status);
    const text=await res.text();try{return JSON.parse(text)}catch{return text}
   }
-  try{
+  async function details(pos){
+   for(const body of [pos,{data:pos}]){
+    try{
+     const result=parse(await read('tile-details',body));
+     if(result)return result;
+    }catch(e){
+     if(body!==pos||!/HTTP (400|422)$/.test(e.message))throw e;
+    }
+   }
+   return null;
+  }
+  if(single){
+   const units=oases.get(x+','+y)?.units||await details({x,y});
+   if(units&&!rows.length){rows.push({x,y,d:0,units});draw()}
+   note.textContent='('+x+'|'+y+') · '+(!units?'Chưa đọc được quân. Mở ô trên bản đồ rồi kiểm tra lại.':Object.entries(units).map(([id,n])=>animals[id-31]+' × '+n).join(', ')||'Không có quân');
+   return;
+  }
    for(let i=-r;i<=r;i++)for(let j=-r;j<=r;j++)points.push({x:wrap(x+i),y:wrap(y+j),d:i*i+j*j});
    points.sort((a,b)=>a.d-b.d);
    let stalled=0;
@@ -2930,17 +2955,18 @@ function setupOasisFinder(){
     if(seen.has(p.x+','+p.y))continue;
     note.textContent='Đọc bản đồ · '+seen.size+'/'+points.length+' ô';
     const data=await read('position',{data:{x:p.x,y:p.y,zoomLevel:3,ignorePositions:[]}});
-    const tiles=data.tiles||data.data?.tiles||data.response?.tiles;
+    const raw=data.tiles||data.data?.tiles||data.response?.tiles;
+    const tiles=Array.isArray(raw)?raw:Object.values(raw||{});
     if(!Array.isArray(tiles)||!tiles.length)throw Error('Không đọc được bản đồ.');
     const nearby=[];
     const before=seen.size;
     for(const t of tiles){
-     const pos=t.position||t,tx=Number(pos.x),ty=Number(pos.y);
+     const pos=t.position||t.coordinates||t,tx=Number(pos.x),ty=Number(pos.y);
      if(![tx,ty].every(v=>Number.isInteger(v)&&Math.abs(v)<=200))continue;
      const dx=wrap(tx-x),dy=wrap(ty-y);if(Math.max(Math.abs(dx),Math.abs(dy))>r)continue;
      const id=tx+','+ty;seen.add(id);
      if(oases.has(id))continue;
-     if(+t.oasisType>0||+t.oasisTypeId>0||t.oasis?.animals||t.isOasis===true||+t.isOasis===1||t.oasis===true||+t.oasis>0||t.oasis?.id>0||t.oasisId>0||/\b(oasis|oc dao)\b/.test(clean([t.type,t.title,t.text,t.tooltip,t.html].join(' ')))){
+     if((t.isOasis==null&&t.animals&&Object.keys(t.animals).length)||t.oasis?.troops||t.oasis?.units||/oasis|\{k\.f[ou]\}|\bu3[1-9]\b|\bu40\b/i.test([t.title,t.type,t.className,t.text,t.tooltip].join(' '))||+t.oasisType>0||+t.oasisTypeId>0||t.oasis?.animals||t.isOasis===true||+t.isOasis===1||t.oasis===true||+t.oasis>0||t.oasis?.id>0||t.oasisId>0||/\b(oasis|oc dao)\b/.test(clean([t.type,t.title,t.text,t.tooltip,t.html].join(' ')))){
       oases.set(id,{x:tx,y:ty,d:dx*dx+dy*dy,units:parse(t,true)});nearby.push(oases.get(id));
      }
     }
@@ -2949,8 +2975,7 @@ function setupOasisFinder(){
      note.textContent='Kiểm tra ốc đảo '+(checked+1)+'/'+oases.size;
      if(!p.units||!Object.keys(p.units).length){
       const pos={x:p.x,y:p.y};
-      p.units=parse(await read('tile-details',pos));
-     if(!p.units)p.units=parse(await read('tile-details',{data:pos}));
+      p.units=await details(pos);
      }
      checked++;
      if(!p.units)unknown++;
@@ -2961,7 +2986,7 @@ function setupOasisFinder(){
    }
    note.textContent='Đã quét '+seen.size+'/'+points.length+' ô · '+checked+' ốc đảo · Chưa rõ quân '+unknown+'.';
   }catch(e){note.textContent=(signal.aborted?'Đã dừng.':e.message)+' Kết quả tạm · '+checked+'/'+oases.size+' ốc đảo.'}
-  finally{task=null;stop.disabled=true;for(const e of [go,here,range,...coords])e.disabled=false}
+  finally{task=null;stop.disabled=true;for(const e of [go,direct,here,range,...coords])e.disabled=false}
  };
  return panel;
 }
@@ -3202,6 +3227,11 @@ section.append(upgradePanel,strategy,tripPanel,rewardPanel,mapPanel,oasisPanel,s
  }else{
  const gaul=race===3,base=gaul?20:10,spySlot=gaul?3:4;
  add(panel,'div',gaul?'Gauls':'Teutons');
+ const help=add(panel,'details');add(help,'summary','Cách raid lần đầu');
+ add(help,'div','1. Mở Binh trường → Gửi lính với biểu mẫu trống. Nhập X|Y và số quân vào Danh sách gửi.');
+ add(help,'div','2. Bấm Điền do thám để điền số trinh sát theo dòng đầu. Kiểm tra rồi tự gửi trong game.');
+ add(help,'div','3. Mở báo cáo → Đọc báo cáo đang mở. Kiểm tra quân thủ, bẫy và đồng minh.');
+ add(help,'div','4. Mở lại Gửi lính, chọn quân và số lượng. Điền dòng đầu để kiểm tra thủ công. Raid theo báo cáo sẽ tự gửi sau khi bạn xác nhận. Tự gửi danh sách không lọc theo báo cáo đã đọc.');
  const types=gaul?{1:['Phalanx',35,7],2:['Kiếm sĩ',45,6],4:['Sấm sét Theutates',75,19],5:['Kỵ sĩ Druidrider',35,16],6:['Haeduan',65,13]}:{1:['Chùy',60,7],2:['Giáo',40,7],3:['Rìu',50,6],5:['Paladin',110,10],6:['Kỵ sĩ Teuton',80,9]};
  const draftKey=key+(gaul?'.raidGaul42':'.raid37'),runKey=draftKey+'.run';
  const unit=add(add(panel,'label','Quân '),'select');
