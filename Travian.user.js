@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.46
+// @version      1.1.47
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts8.x1.international.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
@@ -459,7 +459,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.46');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.47');
 const collapse=add(section,'button','−');
 collapse.type='button';collapse.title='Thu gọn hoặc mở bảng';collapse.style.float='right';
 add(ui,'style','section.compact > :not(b):not(button.foldControl){display:none!important}section.compact{width:190px}');
@@ -3561,23 +3561,39 @@ section.append(upgradePanel,strategy,tripPanel,rewardPanel,mapPanel,oasisPanel,s
  function submit(f,final){
   const buttons=[...f.querySelectorAll('button,input[type=submit],input[type=button]')].filter(visible);
   const sendButtons=buttons.filter(b=>/^(gui|gui linh|gui quan|send|send troops|xac nhan|confirm)$/.test(clean(b.innerText||b.value)));
-  const btn=sendButtons.length===1?sendButtons[0]:unique(f,'button[type=submit],input[type=submit],button#ok,button#troopSendForm');
+  const confirms=buttons.filter(b=>/^(xac nhan|confirm)$/.test(clean(b.innerText||b.value)));
+  if(final)requireRaid(confirms.length===1,'Chưa thấy một nút Xác nhận duy nhất.');
+  const btn=final?confirms[0]:sendButtons.length===1?sendButtons[0]:unique(f,'button[type=submit],input[type=submit],button#ok,button#troopSendForm');
   requireRaid(!btn.closest('.gold,.premium,[data-cost]')&&!btn.querySelector('.gold,.price')&&!/gold|vang|mua|buy/.test(clean(btn.innerText||btn.value)),'Nút gửi không rõ.');
   requireRaid(new URL(f.action,location.href).origin===location.origin,'Sai máy chủ.');
   transition(final?'sent':'review');btn.click();
  }
  function confirmRaid(f,p,t){
-  const text=clean(f.innerText).replace(/−/g,'-');
-  const coords=[...text.matchAll(/(-?\d{1,3})\s*\|\s*(-?\d{1,3})/g)];
+  const text=norm(f);
   const matches=(name,v)=>f.querySelector('[name="'+name+'"]')?.value===String(v);
-  requireRaid((coords.length&&coords.every(m=>+m[1]===p.x&&+m[2]===p.y))||(!coords.length&&matches('x',p.x)&&matches('y',p.y)),'Không khớp đích.');
-  requireRaid((matches('c',4)||/\b(cuop boc|raid)\b/.test(text))&&!/vien tro|reinforcement|normal attack|tan cong thuong/.test(text)&&![...f.querySelectorAll('[name=c]')].some(i=>i.value!=='4'),'Không xác minh được Cướp bóc.');
   const icon=f.querySelector('.u'+(base+Number(t)));
   const header=icon?.closest('tr'),row=header?.nextElementSibling;
+  const prefix=document.createRange();
+  prefix.selectNodeContents(f);
+  if(header)prefix.setEndBefore(header.closest('table'));
+  const targetText=header?clean(prefix.toString()).replace(/[−–]/g,'-').replace(/[\u2066-\u2069]/g,''):text;
+  const target=targetText.match(/\b(?:muc tieu|target)\s*:\s*(.*?)(?=(?:nguoi choi|player)\s*:|$)/);
+  const all=xyOf(text),home=origin()?.join('|');
+  const source=header?xyOf(norm(header)):[];
+  const dest=target?xyOf(target[1]):all;
+  const fields=[...f.querySelectorAll('[name=x],[name=y]')];
+  const hiddenTarget=matches('x',p.x)&&matches('y',p.y);
+  requireRaid(fields.every(i=>i.value===String(p[i.name])),'Tọa độ ẩn khác mục tiêu.');
+  requireRaid(source.every(id=>id===home)&&home!==p.id,'Không khớp làng xuất quân.');
+  requireRaid((dest.length?dest.every(id=>id===p.id):!all.length&&hiddenTarget)&&
+   all.every(id=>id===p.id||source.includes(id)),'Không khớp đích '+p.id+'.');
+  const heading=norm(header?.closest('table')?.rows[header.rowIndex-1]);
+  const raid=matches('c',4)||/\b(cuop boc|raid)\b/.test(text)||/\b(dang cuop|raiding)\b/.test(heading);
+  requireRaid(raid&&!/vien tro|tiep vien|reinforcement|normal attack|tan cong:? (binh )?thuong|dang tan cong/.test(text)&&![...f.querySelectorAll('[name=c]')].some(i=>i.value!=='4'),'Không xác minh được Cướp bóc.');
   const amounts=[];
   if(row){
    for(const cell of header.cells){
-    if(!cell.querySelector('.unit,[class*="u1"],.u20,[class*="u2"],.u30,.hero'))continue;
+    if(cell.cellIndex===0&&!cell.contains(icon)&&!cell.querySelector('.unit,[class*="u1"],[class*="u2"]'))continue;
     const n=row.cells[cell.cellIndex]?.textContent.trim().replace(/[.,\s]/g,'');
     if(n&&n!=='0'&&n!=='-')amounts.push([cell.contains(icon),Number(n)]);
    }
