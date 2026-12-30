@@ -1,8 +1,9 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.54
+// @version      1.1.55
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts8.x1.international.travian.com/*
+// @match        https://tlr.x2.europe.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
 // @match        https://lobby.legends.travian.com/account*
 // @grant        GM_openInTab
@@ -19,13 +20,13 @@
 const lobbyOrigin='https://lobby.legends.travian.com';
 const lobbyKey=id=>'travian.lobby.request.'+id;
 if(location.origin===lobbyOrigin){
- const helper=location.hash.match(/^#resume-(ts[289])$/)?.[1].toUpperCase();
+ const helper=location.hash.match(/^#resume-(ts[289]|tlr)$/)?.[1].toUpperCase();
  const note=document.createElement('div');
  note.style.cssText='position:fixed;bottom:16px;left:16px;background:#16372f;color:white;padding:14px;z-index:2147483647;border-radius:10px';
  const show=t=>{note.textContent=t;if(!note.isConnected)document.body.append(note)};
  const norm=t=>String(t||'').normalize('NFC').replace(/\s+/g,' ').trim().toLowerCase();
  function cards(){
-  const matches={TS2:[],TS9:[],TS8:[]};
+  const matches={TS2:[],TS9:[],TS8:[],TLR:[]};
   const play=[...document.querySelectorAll('button,a,[role=button],input[type=button],input[type=submit],div,span')]
    .filter(e=>e.childElementCount<5&&/^(chơi ngay|play now)$/.test(norm(e.textContent||e.value))&&e.getClientRects().length);
   const buttons=new Set(play.map(e=>e.closest('button,a,[role=button]')||e));
@@ -35,7 +36,7 @@ if(location.origin===lobbyOrigin){
     if([...buttons].some(x=>x!==b&&card.contains(x)&&!x.contains(b)&&!b.contains(x)))break;
     const text=norm(card.innerText);
     if(/đang xóa|đang xoá|deletion|deleting/.test(text))break;
-    const id=/\beurope\s+2\b/.test(text)?'TS2':/\basia\s+9\b/.test(text)?'TS9':/\binternational\s+8\b/.test(text)?'TS8':'';
+    const id=/\btlr\b/.test(text)||card.querySelector('a[href^="https://tlr.x2.europe.travian.com/"]')?'TLR':/\beurope\s+2\b/.test(text)?'TS2':/\basia\s+9\b/.test(text)?'TS9':/\binternational\s+8\b/.test(text)?'TS8':'';
     if(id){matches[id].push(b);break}
    }
   }
@@ -44,10 +45,10 @@ if(location.origin===lobbyOrigin){
  const started=Date.now();
  function check(){
   if(!/^\/account\/?$/.test(location.pathname))return;
-  const found=cards(),ids=(helper?[helper]:['TS2','TS9','TS8']).filter(id=>found[id].length===1);
+  const found=cards(),ids=(helper?[helper]:['TS2','TS9','TS8','TLR']).filter(id=>found[id].length===1);
   if(ids.length<(helper?1:2)&&Date.now()-started<12000)return setTimeout(check,750);
   const todo=ids.filter(id=>Date.now()-Number(localStorage.getItem(lobbyKey(id)))>120000);
-  if(!todo.length)return show(ids.length?'Đã thử mở máy chủ gần đây. Kiểm tra các tab game.':'Chưa nhận diện được nút Chơi ngay của TS2, TS9 hoặc TS8.');
+  if(!todo.length)return show(ids.length?'Đã thử mở máy chủ gần đây. Kiểm tra các tab game.':'Chưa nhận diện được nút Chơi ngay của TS2, TS9, TS8 hoặc TLR.');
   const id=todo[0],b=found[id][0];
   for(const extra of todo.slice(1))GM_openInTab(lobbyOrigin+'/account#resume-'+extra.toLowerCase(),{active:false,insert:true});
   const now=Date.now();
@@ -60,8 +61,9 @@ if(location.origin===lobbyOrigin){
  setTimeout(check,1200);
  return;
 }
-const worlds={'ts2.x1.europe.travian.com':'TS2','ts8.x1.international.travian.com':'TS8','ts9.x1.asia.travian.com':'TS9'},server=worlds[location.hostname];
+const worlds={'ts2.x1.europe.travian.com':'TS2','ts8.x1.international.travian.com':'TS8','ts9.x1.asia.travian.com':'TS9','tlr.x2.europe.travian.com':'TLR'},server=worlds[location.hostname];
 if(!server)return;
+const worldSpeed=server==='TLR'?2:1;
 const base=server.toLowerCase()+'.queue.v2';
 const pinKey=base+'.profile',tabKey=base+'.active';
 const numberId=x=>/^[1-9]\d{0,14}$/.test(x||'')?String(x):'';
@@ -474,7 +476,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li .actions{display:flex;gap:6px;margin:3px 0 7px}li button{padding:2px 6px;margin:0}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.54');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.55');
 const collapse=add(section,'button','−');
 collapse.type='button';collapse.title='Thu gọn hoặc mở bảng';collapse.style.float='right';
 add(ui,'style','section.compact > :not(b):not(button.foldControl){display:none!important}section.compact{width:190px}');
@@ -1391,7 +1393,7 @@ function strategySelect(label){
  return select;
 }
 const world=strategySelect('Máy chủ');
-for(const id of Object.values(worlds))add(world,'option',id).value=id;
+for(const id of Object.values(worlds))add(world,'option',id==='TLR'?'TLR x2':id).value=id;
 world.value=server;
 const mode=strategySelect('Nhiệm vụ');
 for(const [id,text] of [['2','7 ngày Làng 2'],['3','Lên làng 3'],['support','Làng 1 hỗ trợ làng 2']])add(mode,'option',text).value=id;
@@ -1432,7 +1434,7 @@ world.onchange=()=>{
 };
 const summary=add(strategy,'div');summary.style.whiteSpace='pre-line';
 const week=add(strategy,'details');
-add(week,'summary','Lộ trình x1 · 7 ngày dự kiến');
+const weekTitle=add(week,'summary');
 add(week,'div','Ngày 1–2 · Ưu tiên sản xuất cho Tướng, thám hiểm ngắn và nhận thưởng nhiệm vụ. Mỏ 1 → 2 → 4, hai kho lên 3.');
 add(week,'div','Ngày 3–4 · Mỏ 5, ưu tiên đất sét và gỗ. Đánh dấu 2–3 ô 15c hoặc 9c có thưởng lúa 75–150%.');
 add(week,'div','Ngày 5–6 · Lâu đài (Dinh thự) 10, hai kho đủ luyện từng dân. Bạn luyện lần lượt 3 dân định cư. Kiểm tra bảo hộ và chuẩn bị quân thủ.');
@@ -1460,7 +1462,8 @@ function analyze(){
  const list=Object.values(s.map||{});
  const fields=list.filter(t=>t.gid<=4);
  week.hidden=mode.value!=='2';
- weekGoal.textContent='Ngày 7 · Kiểm tra '+(s.cpGoal||2000).toLocaleString('vi-VN')+' điểm văn hóa theo máy chủ, ô mở rộng, 3 dân và 750 mỗi loại. Bạn gửi khai hoang.';
+ weekTitle.textContent='Lộ trình '+(world.value==='TLR'?'x2':'x1')+' · 7 ngày dự kiến';
+ weekGoal.textContent='Ngày 7 · Kiểm tra '+(s.cpGoal?s.cpGoal.toLocaleString('vi-VN'):world.value==='TLR'?'đủ':'2.000')+' điểm văn hóa theo máy chủ, ô mở rộng, 3 dân và 750 mỗi loại. Bạn gửi khai hoang.';
  const gaul=selectedGaulPlan();
  const previewWorld=world.value!==server;
  scan.disabled=previewWorld;
@@ -3466,7 +3469,7 @@ section.append(upgradePanel,strategy,tripPanel,rewardPanel,mapPanel,syncPanel,se
    for(const p of parseRaid(reports.value,true)){
     const fill=p.loot/(cap*p.n);
     const next=p.lost||!p.loot||spy?0:fill>=.9?Math.ceil(p.n*1.25):fill<.5?Math.min(p.n,Math.max(2,Math.ceil(p.loot/(cap*.8)))):p.n;
-    const row=add(result,'div',p.id+' · '+distance(p)+(p.dist?' · ~'+Math.ceil(p.dist*120/(spy?(gaul?17:9):speed))+' phút khứ hồi':'')+' · ');
+    const row=add(result,'div',p.id+' · '+distance(p)+(p.dist?' · ~'+Math.ceil(p.dist*120/worldSpeed/(spy?(gaul?17:9):speed))+' phút khứ hồi':'')+' · ');
     if(next){
      add(row,'button','Thêm '+next+' '+name).onclick=()=>{
       try{
@@ -3899,7 +3902,7 @@ for(const d of section.querySelectorAll(':scope > details')){
 if(raidOnly){
  const raidPanel=section.querySelector('[data-raid-only]');
  if(raidPanel){
-  section.firstElementChild.textContent=server+' · Raid · 1.1.54';
+  section.firstElementChild.textContent=server+' · Raid · 1.1.55';
   for(const child of section.children)if(child!==section.firstElementChild&&child!==collapse&&child!==raidPanel)child.style.setProperty('display','none','important');
   raidPanel.open=true;
  }
@@ -3940,7 +3943,7 @@ function mainLevel(){
 }
 function secondsFor(j,main){
  const base=buildTimes[gidOf(j)]?.[Number(j.level)];
- return base?Math.round(base*(mainFactor[main]??1)/10)*10:0;
+ return base?Math.round(base*(mainFactor[main]??1)/10)*10/worldSpeed:0;
 }
 function updateEta(){
  const now=Date.now();
@@ -3970,7 +3973,7 @@ function updateEta(){
  eta.textContent=(partial?'Tạm tính':s.run||!s.q.length?'Còn khoảng':'Nếu bắt đầu bây giờ')+' '+(mins>=60?Math.floor(mins/60)+' giờ ':'')+mins%60+' phút'+(margin?' (±'+margin+' phút do chờ)':'')+
   (partial?'\n'+(unknown?'Thiếu thời gian của '+unknown+' mục.':'Chưa rõ giờ xây xong.'):'\nDự kiến xong '+clock+day)+
   (initial==null?' · Tạm tính Nhà chính cấp 1':'');
- eta.title='Tính lần lượt theo thứ tự hàng chờ, tốc độ x1. Khoảng ± chỉ tính chờ ngẫu nhiên 2–200 giây mỗi lượt. Chưa tính thiếu tài nguyên, gián đoạn hoặc đổi tốc độ.';
+ eta.title='Tính lần lượt theo thứ tự hàng chờ, tốc độ x'+worldSpeed+'. Khoảng ± chỉ tính chờ ngẫu nhiên 2–200 giây mỗi lượt. Chưa tính thiếu tài nguyên, gián đoạn hoặc đổi tốc độ.';
 }
 if(!wasLogin){
  const live=buildSeconds();
