@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.56
+// @version      1.1.57
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts8.x1.international.travian.com/*
 // @match        https://tlr.x2.europe.travian.com/*
@@ -344,7 +344,13 @@ function prioritizeCrop(){
 function mixedTitle(title){
  return (clean(title).match(/(?:cap(?: do)?|level)\s*\d+/g)||[]).length>1;
 }
-function badRow(){return s.q.findIndex(j=>mixedTitle(j.title)||j.kind==='Xây mới'&&excludedSite(j.name))}
+function wrongRallySlot(j){
+ const field=j.field||(j.popup?'':'aid:'+j.id+':slot');
+ const rally=clean(j.name)==='binh truong';
+ if(rally)return !/^aid:39:(slot|0|16)$/.test(field)||j.kind==='Xây mới'&&j.level!==0;
+ return /^aid:39:/.test(field)||field==='buildingSlot39';
+}
+function badRow(){return s.q.findIndex(j=>mixedTitle(j.title)||wrongRallySlot(j)||j.kind==='Xây mới'&&excludedSite(j.name))}
 function popup(){
  const priority='.contentTitle,h1,h2,h3,[role=heading],.title,.titleInHeader';
  const nodes=new Set([...document.querySelectorAll('.contentTitle,.contentTitle h1,.contentTitle h2'),...document.querySelectorAll(priority),...document.querySelectorAll('div,span,strong')]);
@@ -381,13 +387,13 @@ const buildTypes=new Map();
 const sections=['Cơ sở hạ tầng','Quân đội','Tài nguyên'];
 const catalog=[
  'Nhà kho|Kho Lúa|Chợ|Đại sứ quán|Lâu đài|Cung điện|Tòa thị chính|Kho báu|Hầm ngầm|Hầm trú ẩn|Văn phòng giao dịch|Nhà kho lớn|Kho lúa lớn|Xưởng đá|Nhà bia',
- 'Tường Thành|Tường Rào|Tường Đất|Hố bẫy|Trại lính|Doanh trại|Học viện|Lò rèn|Chuồng ngựa|Xưởng chế tạo|Xưởng|Trại lính lớn|Chuồng ngựa lớn|Đấu trường|Bệnh viện|Lò luyện kim',
+ 'Binh trường|Tường Thành|Tường Rào|Tường Đất|Hố bẫy|Trại lính|Doanh trại|Học viện|Lò rèn|Chuồng ngựa|Xưởng chế tạo|Xưởng|Trại lính lớn|Chuồng ngựa lớn|Đấu trường|Bệnh viện|Lò luyện kim',
  'Xưởng cưa|Lò gạch|Xưởng đúc sắt|Lò luyện sắt|Cối xay gió|Cối xay lúa|Lò bánh mì'
 ];
-const excludedSite=n=>/^(bay|trap|traps|nha chinh|binh truong|diem tap ket|main building|rally point)$/.test(n);
+const excludedSite=n=>/^(bay|trap|traps|nha chinh|diem tap ket|main building|rally point)$/.test(n);
 for(const [i,names] of catalog.entries())for(const label of names.split('|')){
  const name=clean(label);
- buildTypes.set(name,[label,({'kho lua':'granary','nha kho':'warehouse','ho bay':'trapper','tuong thanh':'city wall','tuong rao':'palisade','tuong dat':'earth wall'})[name]||name,i]);
+ buildTypes.set(name,[label,({'binh truong':'rally point','kho lua':'granary','nha kho':'warehouse','ho bay':'trapper','tuong thanh':'city wall','tuong rao':'palisade','tuong dat':'earth wall'})[name]||name,i]);
 }
 function categoryLink(i){
  if(!sections[i])return null;
@@ -425,7 +431,7 @@ function siteCard(name){
  for(const h of headings){
   for(let r=h.parentElement;r&&r!==document.body;r=r.parentElement){
    const text=clean(r.innerText);
-   if(walls.includes(name)&&/^(xay kien truc moi|construct new building)/.test(text)){
+   if((walls.includes(name)||name==='binh truong')&&/^(xay kien truc moi|construct new building)/.test(text)){
     if(r.querySelector('button,[role=button],.button,a')&&text.replace(/^(xay kien truc moi|construct new building)\s*/,'').startsWith(name)&&!r.querySelector('.buildingList')&&[...r.querySelectorAll('h1,h2,h3,h4')].every(x=>matches(x)||/^(xay kien truc moi|construct new building)$/.test(clean(x.innerText))))cards.add(r);
     break;
    }
@@ -476,7 +482,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li .actions{display:flex;gap:6px;margin:3px 0 7px}li button{padding:2px 6px;margin:0}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.56');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.57');
 const collapse=add(section,'button','−');
 collapse.type='button';collapse.title='Thu gọn hoặc mở bảng';collapse.style.float='right';
 add(ui,'style','section.compact > :not(b):not(button.foldControl){display:none!important}section.compact{width:190px}');
@@ -1290,6 +1296,7 @@ function strategyLayout(list){
   commit:()=>localStorage.setItem(storage,JSON.stringify(preferred))};
 }
 function planQueue(input,targets=[],priority=false,layout=null){
+ if(input.some(wrongRallySlot))throw Error('Kiểm tra vị trí Binh trường. Chỉ được xây Binh trường tại ô 39.');
  const v=liveVillage(),pool=Object.values(s.map||{}).map(t=>({...t})),result=[],missing=new Set(),busy=new Set();
  const aidOf=j=>Number(canonical(j.field)?.split(':')[1]);
  const original=input.filter(j=>j.v===v&&j.popup&&aidOf(j));
@@ -1625,6 +1632,7 @@ button('+ Xây mới',()=>{
  if(!j)return say('Không thấy riêng thẻ '+label+'. Kiểm tra '+sections[buildTypes.get(name)[2]]+'. Nếu đã có nhà, mở nhà và dùng + Thêm.');
  if(!picked||Date.now()-picked.time>120000||!/^\/(village|village\/center|dorf2\.php)$/.test(picked.screen)||
  !(/^(aid:\d+:(slot|0)|buildingSlot\d+)$/.test(picked.field)||walls.includes(name)&&/^aid:40:(31|32|33|42|43)$/.test(picked.field)))return say('Chưa xác minh được ô đất. Đóng rồi chọn lại ô trống. Xem Chẩn đoán ô.');
+ if(wrongRallySlot({...j,field:picked.field}))return say('Ô 39 dành riêng cho Binh trường. Chọn đúng ô rồi thêm lại.');
  if((walls.includes(name))!==/^(aid:40:|buildingSlot40$)/.test(picked.field))return say('Ô 40 dành riêng cho tường của bộ tộc. Kiểm tra lại vị trí.');
  if(+levelGoal.value>(rules[gidOf(j)]?.max||20))return say('Cấp đích vượt mức tối đa của '+label+'.');
  if(s.q.some(x=>x.v!==j.v||!x.popup||x.screen===picked.screen&&canonical(x.field)===canonical(picked.field)))return say('Ô đã có trong lịch hoặc khác làng.');
@@ -3925,7 +3933,7 @@ for(const d of section.querySelectorAll(':scope > details')){
 if(raidOnly){
  const raidPanel=section.querySelector('[data-raid-only]');
  if(raidPanel){
-  section.firstElementChild.textContent=server+' · Raid · 1.1.56';
+  section.firstElementChild.textContent=server+' · Raid · 1.1.57';
   for(const child of section.children)if(child!==section.firstElementChild&&child!==collapse&&child!==raidPanel)child.style.setProperty('display','none','important');
   raidPanel.open=true;
  }
