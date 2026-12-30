@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.53
+// @version      1.1.54
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts8.x1.international.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
@@ -472,9 +472,9 @@ function add(parent,tag,text=''){
  parent.append(node);
  return node;
 }
-add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
+add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li .actions{display:flex;gap:6px;margin:3px 0 7px}li button{padding:2px 6px;margin:0}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.53');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.54');
 const collapse=add(section,'button','−');
 collapse.type='button';collapse.title='Thu gọn hoặc mở bảng';collapse.style.float='right';
 add(ui,'style','section.compact > :not(b):not(button.foldControl){display:none!important}section.compact{width:190px}');
@@ -503,14 +503,16 @@ function queueFileName(){
  const position=xy?' ('+xy[1]+', '+xy[2]+')':'';
  return server+' - '+(safe||'Làng')+(position?position.replace(/−/g,'-'):' - V'+home)+'.json';
 }
+function villageTitle(){
+ const {name,xy}=villageLabel();
+ return (name||'Làng hiện tại')+(xy?' ('+xy[1]+'|'+xy[2]+')':'');
+}
 function displayVillage(){
  if(!valid()){
   identityLine.textContent='Tài khoản '+playerTitle+' · Chưa xác nhận làng';
   return;
  }
- const {name,xy}=villageLabel();
- const suffix=xy?' ('+xy[1]+'|'+xy[2]+')':name?' · #'+home:'';
- identityLine.textContent='Tài khoản '+playerTitle+' · Làng '+(name||'#'+home)+suffix;
+ identityLine.textContent='Tài khoản '+playerTitle+' · '+villageTitle();
  identityLine.title='ID làng '+home;
 }
 displayVillage();
@@ -532,12 +534,13 @@ function render(){
  for(const j of s.q)if(/^tieu phu/.test(j.name))j.kind="Mỏ";
  updateCount();
  el('ol').replaceChildren(...s.q.map(j=>{const li=document.createElement('li');li.textContent=(j.kind||'Ô')+' · '+(walls.includes(j.name)?wallLabel(j.name)+' Cấp '+j.level:j.title)+' → '+(j.level+1)+(j.field?.startsWith('aid:')?' · Ô '+j.field.split(':')[1]:j.point?' · Vị trí tạm '+(j.point.index+1):j.locator||j.field||j.detail?' · ✓':'');
+ const actions=add(li,'div');actions.className='actions';
  if(j.popup){
-  const bind=add(li,'button','Gắn');bind.hidden=!!j.field?.startsWith('aid:')&&!/gan|khop|xac minh|thay doi|mo o/.test(clean(s.reason));
+  const bind=add(actions,'button','Gắn');bind.hidden=!!j.field?.startsWith('aid:')&&!/gan|khop|xac minh|thay doi|mo o/.test(clean(s.reason));
   bind.onclick=()=>bindSlot(j);
-  if(j.field?.startsWith('aid:'))add(li,'button','Nối').onclick=()=>appendLevels(j,j.level+1);
+  if(j.field?.startsWith('aid:'))add(actions,'button','Nối').onclick=()=>appendLevels(j,j.level+1);
  }
- const topButton=add(li,'button','⤒');
+ const topButton=add(actions,'button','⤒');
  topButton.title='Đưa lên đầu hàng chờ';
  topButton.setAttribute('aria-label',topButton.title);
  topButton.disabled=s.q[0]===j;
@@ -552,7 +555,7 @@ function render(){
   say('Đã đưa '+j.title+' → '+(j.level+1)+' lên đầu'+(first.length>1?' cùng '+(first.length-1)+' lượt cấp thấp hơn của cùng ô.':'.'));
  };
  for(const [symbol,delta] of [['↑',-1],['↓',1],['×',0]]){
-  const b=add(li,'button',symbol);
+  const b=add(actions,'button',symbol);
   b.title=delta===0?'Xóa mục':delta<0?'Đưa lên':'Đưa xuống';
   b.onclick=()=>{
    if(s.run)return say('Bấm Dừng trước khi sửa thứ tự.');
@@ -1464,7 +1467,7 @@ function analyze(){
  const gaulOnly=mode.value==='defense';
  festival.hidden=festivalBreak.hidden=previewWorld||gaulOnly;
  make.disabled=!gaul&&gaulOnly;
- summary.textContent=previewWorld?'Xem trước '+world.value+' · Đang ở '+server:'Làng '+(village()||'chưa rõ')+' · '+fields.length+'/18 mỏ'+(fields.length?' · cấp '+Math.min(...fields.map(t=>t.level))+'–'+Math.max(...fields.map(t=>t.level)):'');
+ summary.textContent=previewWorld?'Xem trước '+world.value+' · Đang ở '+server:(valid()?villageTitle():'Chưa xác nhận làng')+' · '+fields.length+'/18 mỏ'+(fields.length?' · cấp '+Math.min(...fields.map(t=>t.level))+'–'+Math.max(...fields.map(t=>t.level)):'');
  if(gaul)summary.textContent+='\n'+gaul.hint;
  else if(make.disabled)summary.textContent+='\nChọn Gauls để dùng nhiệm vụ này.';
  else if(mode.value==='2')summary.textContent+='\nMỏ 5 · Nhà chính 5 · Lâu đài 10 · Tự xếp ô';
@@ -3896,7 +3899,7 @@ for(const d of section.querySelectorAll(':scope > details')){
 if(raidOnly){
  const raidPanel=section.querySelector('[data-raid-only]');
  if(raidPanel){
-  section.firstElementChild.textContent=server+' · Raid · 1.1.53';
+  section.firstElementChild.textContent=server+' · Raid · 1.1.54';
   for(const child of section.children)if(child!==section.firstElementChild&&child!==collapse&&child!==raidPanel)child.style.setProperty('display','none','important');
   raidPanel.open=true;
  }
