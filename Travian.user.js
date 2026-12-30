@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.57
+// @version      1.1.58
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts8.x1.international.travian.com/*
 // @match        https://tlr.x2.europe.travian.com/*
@@ -251,6 +251,7 @@ function boot(attempt=0,previousName=""){
     location.assign('/resources?newdid='+old.d);return;
    }
   }
+  sessionStorage.removeItem(k+".tour");
   pause(k);
   if(sessionStorage.getItem(k+'.return')){
    sessionStorage.removeItem(k+'.return');
@@ -482,7 +483,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li .actions{display:flex;gap:6px;margin:3px 0 7px}li button{padding:2px 6px;margin:0}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.57');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.58');
 const collapse=add(section,'button','−');
 collapse.type='button';collapse.title='Thu gọn hoặc mở bảng';collapse.style.float='right';
 add(ui,'style','section.compact > :not(b):not(button.foldControl){display:none!important}section.compact{width:190px}');
@@ -577,7 +578,7 @@ function render(){
  return li}));
  save();
 }
-function stop(msg){delete s.checkPrereqs;delete s.productionTask;delete s.buildWake;delete s.buildFinish;delete s.buildUnknown;delete s.transfer;if(s.q[0]){delete s.q[0].openAt;delete s.q[0].openDelay;}s.reason=msg;delete s.resume;delete s.afterBuild;opening=false;if(!s.explore)cancelStep();s.run=false;render();say(msg)}
+function stop(msg){if(s.q.length)endTour();else finishVillage();delete s.checkPrereqs;delete s.productionTask;delete s.buildWake;delete s.buildFinish;delete s.buildUnknown;delete s.transfer;if(s.q[0]){delete s.q[0].openAt;delete s.q[0].openDelay;}s.reason=msg;delete s.resume;delete s.afterBuild;opening=false;if(!s.explore)cancelStep();s.run=false;render();say(msg)}
 function button(label,fn){
  const b=document.createElement('button');b.textContent=label;b.type='button';
  b.addEventListener('click',async e=>{
@@ -961,6 +962,77 @@ function buildSeconds(){
  }
  return busy?-1:null;
 }
+// One itinerary per account in this tab. Only the active village edits its own queue.
+const tourKey=key+'.tour';
+function getTour(){
+ try{return JSON.parse(sessionStorage.getItem(tourKey))}catch{return null}
+}
+function endTour(){sessionStorage.removeItem(tourKey)}
+function villageIds(){
+ const ids=new Set([...document.querySelectorAll(ownLinks)].map(linkId));
+ for(const e of document.querySelectorAll('#sidebarBoxVillagelist [data-did],#sidebarBoxVillagelist [data-village-id],.villageList .listEntry')){
+  ids.add(numberId(e.dataset.did||e.dataset.villageId));
+ }
+ ids.delete('');ids.delete(home);
+ return [...ids];
+}
+function nextVillage(wake=0){
+ const tour=getTour();
+ if(!tour||tour.arriving||!valid()||s.explore||s.transfer||s.productionTask||s.scanning||raidActive())return false;
+ const now=Date.now(),choices=[];
+ for(const d of villageIds()){
+  try{
+   const a=JSON.parse(sessionStorage.getItem(queueKey(account,d)));
+   if(a?.account!==account||a.owner!==d||!a.q?.length||!a.q.every(j=>j.v===d&&j.title)||
+      a.transfer||a.productionTask||a.explore||a.scanning)continue;
+   choices.push({d,due:Math.max(a.buildWake||0,tour.wait[d]||0)});
+  }catch{}
+ }
+ choices.sort((a,b)=>a.due-b.due);
+ const to=choices[0];
+ if(!to){if(!wake)endTour();return false}
+ if(wake&&to.due>now){
+  if(to.due>=wake)return false;
+  say('Chuyển sang làng #'+to.d+' lúc '+new Date(to.due).toLocaleTimeString('vi-VN'));
+  later(()=>nextVillage(wake)||resumeQueue(),to.due-now);
+  return true;
+ }
+ if(wake)tour.wait[home]=wake;
+ else delete tour.wait[home];
+ tour.arriving=true;tour.from=home;tour.at=now;
+ tour.tripAt=s.tripAt;tour.tripAuto=s.tripAuto;
+ save();
+ sessionStorage.setItem(queueKey(account,to.d)+'.tour',JSON.stringify(tour));
+ endTour();cancelStep();clearTimeout(tripTimer);
+ say('Đang chuyển sang làng #'+to.d+' để tiếp tục xây…');
+ location.assign('/resources?newdid='+to.d);
+ return true;
+}
+function arrive(tour){
+ if(!valid()||Date.now()-tour.at>120000||!s.q.length||s.q.some(j=>j.v!==home)){
+  endTour();return stop('Kiểm tra lại làng và hàng chờ sau khi chuyển.');
+ }
+ tour.arriving=false;
+ const wake=Math.max(tour.wait[home]||0,s.buildWake||0);
+ delete tour.wait[home];sessionStorage.setItem(tourKey,JSON.stringify(tour));
+ s.fast=tour.fast;s.tripAuto=tour.tripAuto;s.tripAt=tour.tripAt;
+ delete s.resume;delete s.afterBuild;
+ s.run=true;save();armTrip();
+ function begin(){
+  if(!valid()||!getTour()||!s.run||s.explore)return;
+  if(wake>Date.now()){
+   say('Chờ đến '+new Date(wake).toLocaleTimeString('vi-VN')+' để kiểm tra lại làng.');
+   return later(begin,wake-Date.now());
+  }
+  if(s.checkPrereqs)return checkPrereqs();
+  s.run=false;save();startQueue(tour.fast);
+ }
+ begin();
+}
+function finishVillage(){
+ if(getTour()&&!s.q.length)setTimeout(()=>{if(!s.q.length&&getTour())nextVillage()},2500);
+}
+
 function sleepUntilBuild(){
  if(s.buildUnknown&&buildSeconds()===null){
   delete s.buildUnknown;delete s.buildWake;delete s.buildFinish;delete s.clockRetry;save();return false;
@@ -977,6 +1049,7 @@ function sleepUntilBuild(){
   return false;
  }
  const j=s.q[0];
+ if(!s.buildUnknown&&nextVillage(s.buildWake))return true;
  const clock=new Date(s.buildWake).toLocaleString('vi-VN',{hour12:false});
  say((s.buildUnknown?'Chưa đọc được đồng hồ.':'Đang xây.')+' Kiểm tra lại lúc '+clock+' (giờ máy).');
  later(()=>sleepUntilBuild()|| (j?.popup?advance():tick()),Math.min(ms,2147483000));
@@ -1858,7 +1931,7 @@ function startQueue(fast,checked=false){
    }
    if(plan.missing.length)return say('Cần bổ sung · '+plan.missing.join(', ')+'. Chọn ô rồi bấm + Xây mới.');
    s.q=plan.result;render();
-   if(!s.q.length)return say('Các mục đã đạt cấp.');
+   if(!s.q.length){finishVillage();return say('Các mục đã đạt cấp.')}
   }catch(e){return say(e.message)}
  }
  const conflict=siteConflict();if(conflict)return say(conflict);
@@ -1892,13 +1965,15 @@ for(const [label,fast] of [['Chơi',false],['Chơi ngay',true]]){
   if(!s.tripAuto){
    s.tripAuto=true;save();armTrip();
   }
+  sessionStorage.setItem(tourKey,JSON.stringify({fast,wait:{}}));
+  if(!s.q.length&&nextVillage())return;
   if(!s.q.length)return say('Đã bật tự thám hiểm. Hàng chờ xây đang trống.');
   return startQueue(fast);
  });
  el('section').lastElementChild.dataset.run='1';
 }
 let cancelRaid=()=>{},raidActive=()=>false;
-button('Dừng',()=>{cancelRaid();stopRewards();delete s.startAfterTrip;stop('Đã dừng. Lệnh đã gửi vẫn có hiệu lực.')});
+button('Dừng',()=>{endTour();cancelRaid();stopRewards();delete s.startAfterTrip;stop('Đã dừng. Lệnh đã gửi vẫn có hiệu lực.')});
 
 function cancelStep(){
  clearTimeout(timer);pendingStep=null;
@@ -2099,6 +2174,7 @@ function continueProduction(){
 function waitResources(j,msg){
  j.resourceWait=true;save();
  if(requestProduction(j))return;
+ if(nextVillage(Date.now()+120000))return;
  say(msg+' Tự xây khi nút miễn phí sẵn sàng.');
  const until=Date.now()+120000;
  function inspect(){
@@ -2319,6 +2395,7 @@ async function send(j,flag,b,verify=()=>true){
   return stop('Chưa xác nhận được lệnh trên trang hiện tại. Đã giữ mục trong lịch.');
  }
  if(j.popup&&flag==='sent'){
+  if(!s.q.length){finishVillage();return}
   if(j.rush&&!s.q[0]?.rush)return stop('Đã gửi bước cuối của chiến thuật. Kiểm tra lại khi xây xong. Các mục khác vẫn được giữ.');
   say('Đã bấm nâng cấp. Đang kiểm tra hàng xây.');return later(advance,2500)}
  if(flag==='used'){
@@ -2627,6 +2704,9 @@ new MutationObserver(records=>{
 function resumeQueue(){
  if(raidOnly)return;
  if(loginGuard())return;
+ const tour=getTour();
+ if(tour?.arriving)return arrive(tour);
+ if(tour&&!s.q.length&&!s.run)finishVillage();
  if(!s.parallelMode){
   if(s.explore){s.tripAuto=!s.tripOnce;s.run=false;if(s.tripAt&&!s.tripReturn)s.explore=false}
   s.parallelMode=true;save();
@@ -3933,7 +4013,7 @@ for(const d of section.querySelectorAll(':scope > details')){
 if(raidOnly){
  const raidPanel=section.querySelector('[data-raid-only]');
  if(raidPanel){
-  section.firstElementChild.textContent=server+' · Raid · 1.1.57';
+  section.firstElementChild.textContent=server+' · Raid · 1.1.58';
   for(const child of section.children)if(child!==section.firstElementChild&&child!==collapse&&child!==raidPanel)child.style.setProperty('display','none','important');
   raidPanel.open=true;
  }
