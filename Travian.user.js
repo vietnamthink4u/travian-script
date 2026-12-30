@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.51
+// @version      1.1.52
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts8.x1.international.travian.com/*
 // @match        https://ts2.x1.europe.travian.com/*
@@ -470,7 +470,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li button{padding:2px 6px}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.51');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.52');
 const collapse=add(section,'button','−');
 collapse.type='button';collapse.title='Thu gọn hoặc mở bảng';collapse.style.float='right';
 add(ui,'style','section.compact > :not(b):not(button.foldControl){display:none!important}section.compact{width:190px}');
@@ -3225,10 +3225,11 @@ async function checkRewards(manual=false){
 }
 setInterval(()=>checkRewards(),15000);
 setTimeout(()=>checkRewards(),3500);
-section.append(upgradePanel,strategy,tripPanel,rewardPanel,mapPanel,oasisPanel,syncPanel,settings);
+section.append(upgradePanel,strategy,tripPanel,rewardPanel,mapPanel,syncPanel,settings,oasisPanel);
 {
  const panel=add(section,'details');
- strategy.after(panel);
+ oasisPanel.before(panel);
+ panel.dataset.secondary='1';
  add(panel,'summary','Raid');
  if(raidOnly){
   panel.dataset.raidOnly='1';
@@ -3760,6 +3761,7 @@ section.append(upgradePanel,strategy,tripPanel,rewardPanel,mapPanel,oasisPanel,s
  }
 }
 for(const d of section.querySelectorAll(':scope > details')){
+ if(d===oasisPanel||d.dataset.secondary)continue;
  const pref=key+'.open.'+d.firstElementChild.textContent;
  d.open=localStorage.getItem(pref)==='1'||(d===upgradePanel&&localStorage.getItem(pref)===null);
  d.ontoggle=()=>localStorage.setItem(pref,d.open?'1':'0');
@@ -3767,7 +3769,7 @@ for(const d of section.querySelectorAll(':scope > details')){
 if(raidOnly){
  const raidPanel=section.querySelector('[data-raid-only]');
  if(raidPanel){
-  section.firstElementChild.textContent=server+' · Raid · 1.1.51';
+  section.firstElementChild.textContent=server+' · Raid · 1.1.52';
   for(const child of section.children)if(child!==section.firstElementChild&&child!==collapse&&child!==raidPanel)child.style.setProperty('display','none','important');
   raidPanel.open=true;
  }
