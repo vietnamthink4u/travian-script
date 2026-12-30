@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Travian TS9 • Lịch nâng cấp
-// @version      1.1.55
+// @version      1.1.56
 // @match        https://ts9.x1.asia.travian.com/*
 // @match        https://ts8.x1.international.travian.com/*
 // @match        https://tlr.x2.europe.travian.com/*
@@ -476,7 +476,7 @@ function add(parent,tag,text=''){
 }
 add(ui,'style',`section{width:310px;background:#16372f;color:white;padding:14px;border-radius:14px;font:14px/1.5 system-ui;box-shadow:0 4px 20px #0004}button{border:0;border-radius:6px;background:#c9eea4;color:#17362a;padding:7px;margin:3px;cursor:pointer}li .actions{display:flex;gap:6px;margin:3px 0 7px}li button{padding:2px 6px;margin:0}ol{max-height:210px;overflow:auto;padding-left:24px}p{color:#ffdf97;white-space:pre-line}`);
 const section=add(ui,'section');
-add(section,'b',server+' · Lịch nâng cấp · 1.1.55');
+add(section,'b',server+' · Lịch nâng cấp · 1.1.56');
 const collapse=add(section,'button','−');
 collapse.type='button';collapse.title='Thu gọn hoặc mở bảng';collapse.style.float='right';
 add(ui,'style','section.compact > :not(b):not(button.foldControl){display:none!important}section.compact{width:190px}');
@@ -571,7 +571,7 @@ function render(){
  return li}));
  save();
 }
-function stop(msg){delete s.productionTask;delete s.buildWake;delete s.buildFinish;delete s.buildUnknown;delete s.transfer;if(s.q[0]){delete s.q[0].openAt;delete s.q[0].openDelay;}s.reason=msg;delete s.resume;delete s.afterBuild;opening=false;if(!s.explore)cancelStep();s.run=false;render();say(msg)}
+function stop(msg){delete s.checkPrereqs;delete s.productionTask;delete s.buildWake;delete s.buildFinish;delete s.buildUnknown;delete s.transfer;if(s.q[0]){delete s.q[0].openAt;delete s.q[0].openDelay;}s.reason=msg;delete s.resume;delete s.afterBuild;opening=false;if(!s.explore)cancelStep();s.run=false;render();say(msg)}
 function button(label,fn){
  const b=document.createElement('button');b.textContent=label;b.type='button';
  b.addEventListener('click',async e=>{
@@ -1819,7 +1819,23 @@ function skipOnMap(j){
  }
  return levels.size===1&&confirmedLevel(j,[...levels][0]);
 }
-function startQueue(fast){
+// Re-read the town after the current build. Never credit a pending level as completed.
+function checkPrereqs(){
+ if(!s.run||!s.checkPrereqs||s.explore)return;
+ if(!valid()||s.checkPrereqs.v!==liveVillage()||!s.q.length)return stop('Kiểm tra lại làng và hàng chờ.');
+ if(waitForConstruction(s.q[0])){
+  if(s.checkPrereqs.refresh){delete s.checkPrereqs.refresh;save()}
+  return;
+ }
+ if(!s.checkPrereqs.refresh){
+  s.checkPrereqs.refresh=true;save();
+  say('Đang cập nhật cấp công trình trong làng…');
+  location.assign('/village');return;
+ }
+ delete s.checkPrereqs;s.run=false;save();
+ startQueue(s.fast,true);
+}
+function startQueue(fast,checked=false){
  if(s.explore){s.startAfterTrip=fast?'fast':'normal';save();return say('Sẽ bắt đầu xây ngay sau khi kiểm tra thám hiểm.')}
  if(!s.run){
   snapshot();
@@ -1827,6 +1843,11 @@ function startQueue(fast){
   try{
    if(siteConflict())return say(siteConflict());
    const plan=planQueue(s.q);
+   if(plan.missing.length&&!checked&&s.q.length&&(buildSeconds()!==null||['/resources','/dorf1.php','/village/resources'].includes(location.pathname))){
+    cancelStep();delete s.reason;delete s.arm;delete s.resume;delete s.afterBuild;
+    s.run=true;s.fast=fast;s.checkPrereqs={v:liveVillage()};save();
+    return checkPrereqs();
+   }
    if(plan.missing.length)return say('Cần bổ sung · '+plan.missing.join(', ')+'. Chọn ô rồi bấm + Xây mới.');
    s.q=plan.result;render();
    if(!s.q.length)return say('Các mục đã đạt cấp.');
@@ -2149,6 +2170,7 @@ function tick(){
  if(loginGuard()||!valid())return;
  const j=s.q[0];
  if(!j)return stop('Hết danh sách.');
+ if(s.checkPrereqs)return checkPrereqs();
  if(waitForConstruction(j)||skipOnMap(j))return;
  if(!j.popup&&village()!==j.v)return stop('Không xác minh được làng đã chọn.');
  if(!navigator.locks)return stop('Trình duyệt thiếu Web Locks.');
@@ -2603,6 +2625,7 @@ function resumeQueue(){
  }
  if(s.explore)return later(explore,500);
  armTrip();
+ if(s.run&&s.checkPrereqs)return later(checkPrereqs,1200);
  if(s.run&&s.productionTask)return later(continueProduction,350);
  if(s.startAfterTrip){const fast=s.startAfterTrip==='fast';delete s.startAfterTrip;save();return startQueue(fast)}
  if(s.run&&!s.explore)pruneQueue();
@@ -3902,7 +3925,7 @@ for(const d of section.querySelectorAll(':scope > details')){
 if(raidOnly){
  const raidPanel=section.querySelector('[data-raid-only]');
  if(raidPanel){
-  section.firstElementChild.textContent=server+' · Raid · 1.1.55';
+  section.firstElementChild.textContent=server+' · Raid · 1.1.56';
   for(const child of section.children)if(child!==section.firstElementChild&&child!==collapse&&child!==raidPanel)child.style.setProperty('display','none','important');
   raidPanel.open=true;
  }
